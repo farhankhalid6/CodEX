@@ -1,31 +1,28 @@
-name: Deploy to IBM Code Engine
+name: Build IBM container images
 
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Image tag (defaults to the commit SHA)"
+        description: "Image tag (defaults to the short commit SHA)"
         required: false
         type: string
 
 concurrency:
-  group: deploy-code-engine
+  group: ibm-images
   cancel-in-progress: false
 
 permissions:
   contents: read
 
 env:
-  ICR_NAMESPACE: ${{ secrets.ICR_NAMESPACE }}
   IMAGE_PREFIX: icr.io/${{ secrets.ICR_NAMESPACE }}
 
 jobs:
   images:
-    name: Build and push images
+    name: Build and push to IBM Container Registry
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    outputs:
-      tag: ${{ steps.meta.outputs.tag }}
 
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +54,9 @@ jobs:
           context: .
           file: Dockerfile.web
           push: true
-          tags: ${{ env.IMAGE_PREFIX }}/codeshare-web:${{ steps.meta.outputs.tag }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/codeshare-web:${{ steps.meta.outputs.tag }}
+            ${{ env.IMAGE_PREFIX }}/codeshare-web:latest
           build-args: |
             NEXT_PUBLIC_SUPABASE_URL=${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
             NEXT_PUBLIC_SUPABASE_ANON_KEY=${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
@@ -72,7 +71,9 @@ jobs:
           context: .
           file: Dockerfile.realtime
           push: true
-          tags: ${{ env.IMAGE_PREFIX }}/codeshare-realtime:${{ steps.meta.outputs.tag }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/codeshare-realtime:${{ steps.meta.outputs.tag }}
+            ${{ env.IMAGE_PREFIX }}/codeshare-realtime:latest
           cache-from: type=gha,scope=realtime
           cache-to: type=gha,mode=max,scope=realtime
 
@@ -82,43 +83,8 @@ jobs:
           context: .
           file: Dockerfile.cleanup
           push: true
-          tags: ${{ env.IMAGE_PREFIX }}/codeshare-cleanup:${{ steps.meta.outputs.tag }}
+          tags: |
+            ${{ env.IMAGE_PREFIX }}/codeshare-cleanup:${{ steps.meta.outputs.tag }}
+            ${{ env.IMAGE_PREFIX }}/codeshare-cleanup:latest
           cache-from: type=gha,scope=cleanup
           cache-to: type=gha,mode=max,scope=cleanup
-
-  deploy:
-    name: Update Code Engine resources
-    needs: images
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: production
-
-    steps:
-      - uses: IBM/action-ibmcloud-cli@v4
-        with:
-          api_key: ${{ secrets.IBM_CLOUD_API_KEY }}
-          region: ${{ secrets.IBM_CLOUD_REGION }}
-          resource_group: ${{ secrets.IBM_CLOUD_RESOURCE_GROUP }}
-
-      - name: Select Code Engine project
-        run: ibmcloud ce project select --name "${{ secrets.CODE_ENGINE_PROJECT }}"
-
-      - name: Update realtime application
-        run: |
-          ibmcloud ce application update \
-            --name codeshare-realtime \
-            --image "${{ env.IMAGE_PREFIX }}/codeshare-realtime:${{ needs.images.outputs.tag }}" \
-            --wait
-
-      - name: Update web application
-        run: |
-          ibmcloud ce application update \
-            --name codeshare-web \
-            --image "${{ env.IMAGE_PREFIX }}/codeshare-web:${{ needs.images.outputs.tag }}" \
-            --wait
-
-      - name: Update cleanup job
-        run: |
-          ibmcloud ce job update \
-            --name codeshare-cleanup \
-            --image "${{ env.IMAGE_PREFIX }}/codeshare-cleanup:${{ needs.images.outputs.tag }}"

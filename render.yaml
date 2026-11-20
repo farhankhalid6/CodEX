@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: codeshare-realtime
+    runtime: node
+    plan: free
+    region: singapore
+    branch: main
+    buildCommand: npm ci --no-audit --no-fund && npm run build -w @codeshare/shared && npm run build -w @codeshare/realtime
+    startCommand: npm run start -w @codeshare/realtime
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: ROOM_TOKEN_SECRET
+        sync: false
+      - key: REALTIME_ALLOWED_ORIGINS
+        sync: false
+      - key: LOG_LEVEL
+        value: info

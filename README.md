@@ -18,18 +18,18 @@ Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres 
 
 ## What is in the box
 
-| Area        | Implementation                                                        |
-| ----------- | --------------------------------------------------------------------- |
-| Editor      | Monaco, 22 languages, auto-detected on paste, light/dark themes       |
-| Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs     |
-| Presence    | Awareness names + colours, remote selections via `y-monaco`           |
-| Access      | Owner / editor / viewer, signed room tokens, read-only links          |
-| Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`        |
-| Versions    | Manual snapshots, restore for every participant, newest 50 kept       |
-| Library     | Dashboard with server-side search, copy links, delete, fork           |
-| AI          | Granite chat streaming, explain / bugs / comments, never auto-applied |
-| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing      |
-| Ops         | Docker images, GitHub Actions, Code Engine app + cron job             |
+| Area        | Implementation                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------ |
+| Editor      | Monaco, 22 languages, auto-detected on paste, light/dark themes                                  |
+| Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs                                |
+| Presence    | Awareness names + colours, remote selections via `y-monaco`                                      |
+| Access      | Owner / editor / viewer, signed room tokens, read-only links                                     |
+| Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`                                   |
+| Versions    | Manual snapshots, restore for every participant, newest 50 kept                                  |
+| Library     | Dashboard with server-side search, copy links, delete, fork                                      |
+| AI          | Granite chat streaming, explain / bugs / comments, never auto-applied                            |
+| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing                                 |
+| Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup, optional IBM ICR images |
 
 ## Repository layout
 
@@ -40,16 +40,17 @@ packages/shared        Zod schemas, languages, room tokens, constants
 supabase/migrations    Schema, RLS, service-role RPCs
 jobs/cleanup           Expired rooms, old AI rows, snapshot trimming
 scripts                watsonx model lister
-deploy                 Code Engine runbook
-.github/workflows      CI and image deployment
+deploy                 Free-stack and optional Code Engine runbooks
+.github/workflows      CI, keep-warm, cleanup, optional IBM image build
 ```
 
 ## Prerequisites
 
 - Node.js 22 or newer (developed on Node 24)
-- A Supabase project
-- An IBM Cloud account with watsonx.ai and Code Engine
-- Docker (only for the container images)
+- A Supabase project (Free tier is enough)
+- watsonx.ai credentials for the AI panel
+- No IBM Cloud paid account is needed: the default deployment uses Vercel Hobby,
+  Render Free and GitHub Actions. Docker and Code Engine are optional.
 
 ## 1. Install
 
@@ -149,15 +150,23 @@ members can download the mirrored JSON from
 
 ## 6. Deploy
 
-The runbook is in [`deploy/code-engine.md`](deploy/code-engine.md). In short:
+The default is the free, no-card stack described in
+[`deploy/free-stack.md`](deploy/free-stack.md):
 
-1. Push the three images to IBM Container Registry.
-2. Create two Code Engine applications (`codeshare-web`, `codeshare-realtime`)
-   and one job (`codeshare-cleanup`).
-3. Put the same environment variables on both applications.
-4. Keep the realtime app at exactly one instance: rooms live in memory.
-5. Rebuild the web image after changing `NEXT_PUBLIC_*` values — Next inlines
-   them at build time.
+1. Web + API run on Vercel Hobby from `apps/web`.
+2. One realtime service runs on Render Free; a GitHub Actions ping every 10
+   minutes keeps it below Render's 15-minute idle timeout.
+3. Supabase Free stores rooms and auth. The web health ping also keeps the
+   project from being paused for inactivity.
+4. GitHub Actions runs the cleanup job daily.
+5. Re-deploy Vercel after changing any `NEXT_PUBLIC_*` value — Next inlines them
+   at build time.
+
+watsonx.ai and IBM COS remain part of the running app. A manual
+`.github/workflows/ibm-images.yml` can also build and push the Docker images to
+the free IBM Container Registry namespace without deploying them.
+[`deploy/code-engine.md`](deploy/code-engine.md) remains as an optional paid
+runbook for accounts that can create Code Engine projects.
 
 ## Scripts
 

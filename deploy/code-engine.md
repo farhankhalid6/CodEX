@@ -1,5 +1,9 @@
 # Deploying to IBM Code Engine
 
+> This is an **optional paid path**. Code Engine cannot create a project on a
+> trial IBM Cloud account. For a free, no-card deployment, use the
+> [free stack runbook](free-stack.md) instead.
+
 This runbook deploys three resources into one Code Engine project:
 
 | Resource             | Kind                    | Scale    | Purpose                                        |
