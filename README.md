@@ -1,0 +1,230 @@
+# CodeShare + AI Explainer
+
+A realtime collaborative code editor with an AI explainer, built for IBM Cloud.
+
+Open a link and you land in a Monaco editor that syncs through Yjs. Everyone gets
+coloured cursors and presence, every room has a read-only link, saved rooms keep
+version history, and a watsonx.ai side panel can explain a selection, look for
+bugs, or suggest comments — without ever editing the document.
+
+```
+Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres + Auth
+   │                     │
+   │                     └──► watsonx.ai (Granite, streaming SSE)
+   │
+   └──WSS──► Realtime server (apps/realtime) ──► Supabase (service role)
+                    Yjs rooms, awareness, debounced saves
+```
+
+## What is in the box
+
+| Area        | Implementation                                                        |
+| ----------- | --------------------------------------------------------------------- |
+| Editor      | Monaco, 22 languages, auto-detected on paste, light/dark themes       |
+| Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs     |
+| Presence    | Awareness names + colours, remote selections via `y-monaco`           |
+| Access      | Owner / editor / viewer, signed room tokens, read-only links          |
+| Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`        |
+| Versions    | Manual snapshots, restore for every participant, newest 50 kept       |
+| Library     | Dashboard with server-side search, copy links, delete, fork           |
+| AI          | Granite chat streaming, explain / bugs / comments, never auto-applied |
+| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing      |
+| Ops         | Docker images, GitHub Actions, Code Engine app + cron job             |
+
+## Repository layout
+
+```
+apps/web               Next.js 16 App Router, API routes, Monaco client
+apps/realtime          Yjs WebSocket server (ws + y-protocols)
+packages/shared        Zod schemas, languages, room tokens, constants
+supabase/migrations    Schema, RLS, service-role RPCs
+jobs/cleanup           Expired rooms, old AI rows, snapshot trimming
+scripts                watsonx model lister
+deploy                 Code Engine runbook
+.github/workflows      CI and image deployment
+```
+
+## Prerequisites
+
+- Node.js 22 or newer (developed on Node 24)
+- A Supabase project
+- An IBM Cloud account with watsonx.ai and Code Engine
+- Docker (only for the container images)
+
+## 1. Install
+
+```bash
+npm install
+cp .env.example .env      # Windows: copy .env.example .env
+```
+
+Fill in at least:
+
+```ini
+NEXT_PUBLIC_SUPABASE_URL=
+NEXT_PUBLIC_SUPABASE_ANON_KEY=
+SUPABASE_SERVICE_ROLE_KEY=
+ROOM_TOKEN_SECRET=            # openssl rand -base64 48
+NEXT_PUBLIC_SITE_URL=http://localhost:3000
+NEXT_PUBLIC_REALTIME_URL=ws://localhost:8080/ws
+REALTIME_ALLOWED_ORIGINS=http://localhost:3000
+WATSONX_API_KEY=
+WATSONX_SPACE_ID=          # deployment space backed by a watsonx.ai Runtime instance
+WATSONX_MODEL_ID=ibm/granite-4-h-small
+```
+
+`ROOM_TOKEN_SECRET` must be at least 32 characters. The web app, realtime server
+and cleanup job all read the same root `.env`. For watsonx.ai, use a deployment
+space ID (`WATSONX_SPACE_ID`) so inference bills the associated Runtime instance;
+`WATSONX_PROJECT_ID` is accepted only as a fallback for projects that already
+have a WML service instance associated.
+
+## 2. Set up Supabase
+
+Run the migrations in order, either with the Supabase CLI:
+
+```bash
+supabase link --project-ref <your-project-ref>
+supabase db push
+```
+
+or paste these files into the SQL editor:
+
+1. `supabase/migrations/0001_schema.sql` — tables, indexes, profile trigger
+2. `supabase/migrations/0002_rls.sql` — RLS policies and column grants
+3. `supabase/migrations/0003_room_state.sql` — service-role RPCs
+
+In **Authentication → URL Configuration**, set the site URL to
+`http://localhost:3000` for development and add
+`http://localhost:3000/auth/callback` as a redirect URL. Magic-link sign-in is
+the only auth method.
+
+The app uses the service role for room writes and reads, so the browser never
+sees `ydoc_state` or `read_only_slug` through PostgREST. RLS still applies to
+anything that reaches Supabase directly with a user token.
+
+## 3. Run locally
+
+```bash
+npm run build -w @codeshare/shared   # the other workspaces import its dist
+npm run dev
+```
+
+`npm run dev` builds the shared package and starts both services:
+
+- web: <http://localhost:3000>
+- realtime: `ws://localhost:8080/ws` (health at <http://localhost:8080/health>)
+
+Open two browser windows on the same room to see cursors and presence.
+
+## 4. Check the watsonx model
+
+The default model is `ibm/granite-4-h-small`. Model availability depends on the
+region and deployment space. List what your space can call:
+
+```bash
+npm run models:list
+```
+
+Set `WATSONX_MODEL_ID` to one of the returned ids.
+
+The app uses the Chat API (`/ml/v1/text/chat_stream`) by default. Set
+`WATSONX_API_STYLE=generation` to use the legacy text generation endpoint; IBM
+is removing that API in March 2027, so prefer `chat`.
+
+## 5. Snapshot storage in COS (optional)
+
+Snapshots are mirrored to an IBM Cloud Object Storage bucket as
+`rooms/<slug>/<snapshotId>.json`. Fill in all five COS variables from
+`.env.example`: `COS_BUCKET`, `COS_REGION`, `COS_ENDPOINT`,
+`COS_SERVICE_INSTANCE_ID` and `COS_API_KEY`. The web app reads them at runtime
+from the server environment; they are **not** `NEXT_PUBLIC_*` values and must
+not be baked into the web image.
+
+If any COS variable is missing, mirroring is skipped and the download endpoint
+returns `503`; local development works without COS. If a configured upload
+fails, the error is logged but the snapshot is still created in Supabase. Room
+members can download the mirrored JSON from
+`GET /api/rooms/<slug>/snapshots/<id>/download`.
+
+## 6. Deploy
+
+The runbook is in [`deploy/code-engine.md`](deploy/code-engine.md). In short:
+
+1. Push the three images to IBM Container Registry.
+2. Create two Code Engine applications (`codeshare-web`, `codeshare-realtime`)
+   and one job (`codeshare-cleanup`).
+3. Put the same environment variables on both applications.
+4. Keep the realtime app at exactly one instance: rooms live in memory.
+5. Rebuild the web image after changing `NEXT_PUBLIC_*` values — Next inlines
+   them at build time.
+
+## Scripts
+
+| Command                           | Purpose                                     |
+| --------------------------------- | ------------------------------------------- |
+| `npm run dev`                     | Shared build + web + realtime in watch mode |
+| `npm run build`                   | Build all four workspaces                   |
+| `npm run typecheck`               | TypeScript across every workspace           |
+| `npm test`                        | Unit tests (shared package)                 |
+| `npm run models:list`             | Print watsonx foundation model ids          |
+| `npm run format`                  | Format with Prettier                        |
+| `npm run format:check`            | Check formatting without writing            |
+| `npm run build -w @codeshare/web` | Production Next build                       |
+
+## API surface
+
+| Route                                           | Auth           | Purpose                                       |
+| ----------------------------------------------- | -------------- | --------------------------------------------- |
+| `POST /api/rooms`                               | optional       | Create a room (anonymous rooms always expire) |
+| `GET/PATCH/DELETE /api/rooms/[slug]`            | cookie / owner | Read, rename, delete                          |
+| `POST /api/rooms/[slug]/token`                  | room access    | Mint the 2-hour room JWT                      |
+| `GET/POST /api/rooms/[slug]/snapshots`          | room token     | List and create versions                      |
+| `GET /api/rooms/[slug]/snapshots/[id]`          | room token     | Fetch a version for restore                   |
+| `GET /api/rooms/[slug]/snapshots/[id]/download` | room token     | Download the COS snapshot JSON                |
+| `POST /api/rooms/[slug]/fork`                   | signed in      | Copy a room into your account                 |
+| `POST /api/ai`                                  | room token     | SSE stream from watsonx                       |
+| `GET /api/health`                               | public         | Liveness + database + AI config               |
+
+The realtime server exposes `GET /health` and upgrades at
+`/ws/<room>?token=<room-jwt>`.
+
+## How the realtime layer works
+
+- The web app mints a short-lived HS256 room token with `sub`, `room`, `role`
+  and an optional display name.
+- The realtime server verifies the token, loads the room through
+  `get_room_state`, and speaks the standard y-websocket wire format
+  (`y-protocols/sync` + awareness). Stock `y-websocket` clients work.
+- Read-only viewers may request state and broadcast presence, but their document
+  updates are dropped before they reach the shared `Y.Doc`.
+- Changes are debounced (7 s) and written through `save_room_state`, which
+  accepts base64 to avoid PostgREST's `bytea` encoding quirks.
+- When the last participant leaves, the room is saved and evicted after 15
+  minutes of inactivity.
+
+## Security notes
+
+- Room JWTs are scoped to one room and expire after two hours; the client
+  refreshes them before they lapse.
+- The AI route treats selected code as untrusted data. The system prompt tells
+  the model to ignore instructions inside `<user_code>`.
+- AI results are streamed into a side panel. There is no code path that applies
+  model output to the document.
+- Rate limits are enforced from `ai_requests` rows: per actor, per hashed IP and
+  a daily token budget. IPs are salted hashes, never stored raw.
+- Anonymous rooms are deleted by the cleanup job after `expires_at`.
+- The service role key is server-only. Never expose it through a
+  `NEXT_PUBLIC_*` variable.
+
+## Known limits
+
+- One realtime instance at student scale. Rooms are in memory, so horizontal
+  scaling needs a shared pub/sub layer (Redis, NATS) first.
+- Snapshot restore replaces the visible document content; it does not rewrite
+  Yjs history.
+- Chat, image uploads and password-protected rooms from the original prototype
+  were intentionally not ported. Private rooms plus read-only links cover the
+  same teaching workflow.
+- The editor bundle is large because Monaco ships its language services. The
+  workers are code-split, so the first paint is not blocked by them.

@@ -1,0 +1,33 @@
+{
+  "name": "codeshare",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Realtime collaborative code sharing with an AI explainer, on IBM Cloud.",
+  "workspaces": [
+    "apps/*",
+    "packages/*",
+    "jobs/*"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @codeshare/shared && npm run build -w @codeshare/realtime && npm run build -w @codeshare/web && npm run build -w @codeshare/cleanup",
+    "dev": "npm run build -w @codeshare/shared && npm-run-all --parallel dev:web dev:realtime",
+    "dev:web": "npm run dev -w @codeshare/web",
+    "dev:realtime": "npm run dev -w @codeshare/realtime",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "models:list": "node scripts/list-watsonx-models.mjs"
+  },
+  "devDependencies": {
+    "npm-run-all2": "^8.0.4",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3"
+  },
+  "overrides": {
+    "monaco-editor": "0.56.0"
+  }
+}
