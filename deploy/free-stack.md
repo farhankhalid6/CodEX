@@ -59,7 +59,7 @@ Render reads `render.yaml` from the repo root.
    | `SUPABASE_URL`              | `https://<project-ref>.supabase.co`                              |
    | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key                                        |
    | `ROOM_TOKEN_SECRET`         | Same 32+ char secret used by the web app                         |
-   | `REALTIME_ALLOWED_ORIGINS`  | `https://codeshare-web.vercel.app` (update after Vercel deploys) |
+   | `REALTIME_ALLOWED_ORIGINS`  | `https://codeshare-web-kappa.vercel.app` (update after Vercel deploys) |
 
    `NODE_ENV=production` and `NODE_VERSION=22` come from the blueprint. Render
    supplies `PORT` automatically.
@@ -91,7 +91,7 @@ below.
    | ------------------------------- | ------------------------------------------ |
    | `NEXT_PUBLIC_SUPABASE_URL`      | `https://<project-ref>.supabase.co`        |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key                          |
-   | `NEXT_PUBLIC_SITE_URL`          | `https://codeshare-web.vercel.app`         |
+   | `NEXT_PUBLIC_SITE_URL`          | `https://codeshare-web-kappa.vercel.app`         |
    | `NEXT_PUBLIC_REALTIME_URL`      | `wss://codeshare-realtime.onrender.com/ws` |
 
    `NEXT_PUBLIC_*` values are inlined during `next build`. After changing one,
@@ -114,7 +114,7 @@ below.
    variables. See `.env.example` for defaults. COS variables are server-only;
    never prefix them with `NEXT_PUBLIC_`.
 
-4. Deploy. The health endpoint is `https://codeshare-web.vercel.app/api/health`.
+4. Deploy. The health endpoint is `https://codeshare-web-kappa.vercel.app/api/health`.
 
 ## 4. Finish the cross-service settings
 
@@ -122,8 +122,8 @@ below.
   trailing slash. For multiple preview hosts, use a comma-separated list. A
   browser upgrade from any other origin is rejected with `403`.
 - In Supabase **Authentication → URL Configuration**:
-  - Site URL: `https://codeshare-web.vercel.app`
-  - Redirect URLs: `https://codeshare-web.vercel.app/auth/callback`
+  - Site URL: `https://codeshare-web-kappa.vercel.app`
+  - Redirect URLs: `https://codeshare-web-kappa.vercel.app/auth/callback`
 - If your Vercel host is not exactly `codeshare-web.vercel.app`, update both
   services and all three locations above.
 
@@ -135,7 +135,7 @@ The keep-warm and cleanup workflows need these repository settings:
 
 | Name                  | Value                                            |
 | --------------------- | ------------------------------------------------ |
-| `WEB_HEALTH_URL`      | `https://codeshare-web.vercel.app/api/health`    |
+| `WEB_HEALTH_URL`      | `https://codeshare-web-kappa.vercel.app/api/health`    |
 | `REALTIME_HEALTH_URL` | `https://codeshare-realtime.onrender.com/health` |
 
 **Secrets**
@@ -163,7 +163,7 @@ owner to add the Gmail IBMid as an IAM collaborator.
 ## 6. Verify
 
 ```bash
-curl https://codeshare-web.vercel.app/api/health
+curl https://codeshare-web-kappa.vercel.app/api/health
 curl https://codeshare-realtime.onrender.com/health
 ```
 
