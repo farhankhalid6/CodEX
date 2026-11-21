@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { IconCheck, IconCopy } from "@/components/icons";
+import { formatCode } from "@/lib/format-code";
 
 type Block =
   | { kind: "paragraph"; text: string }
@@ -29,30 +31,47 @@ function parse(markdown: string): Block[] {
     list = null;
   };
 
+  const flushCode = () => {
+    if (code) {
+      blocks.push({
+        kind: "code",
+        language: code.language,
+        code: dedent(code.lines.join("\n")),
+      });
+      code = null;
+    }
+  };
+
   for (const line of lines) {
     if (code) {
-      if (line.trimStart().startsWith("```")) {
-        blocks.push({
-          kind: "code",
-          language: code.language,
-          code: code.lines.join("\n"),
-        });
-        code = null;
+      if (/^\s*(```|~~~)/.test(line)) {
+        flushCode();
       } else {
+        // Keep every byte of leading whitespace: indentation is the point.
         code.lines.push(line);
       }
       continue;
     }
 
-    const fence = /^\s*```(\w+)?/.exec(line);
+    const fence = /^\s*(```|~~~)\s*([\w+-]*)/.exec(line);
     if (fence) {
       flushParagraph();
       flushList();
-      code = { language: fence[1] ?? "", lines: [] };
+      code = { language: fence[2] ?? "", lines: [] };
+      continue;
+    }
+
+    // Some models emit indented code instead of fenced blocks. Treat a run of
+    // lines indented by four spaces as code rather than flattening it.
+    if (/^( {4}|\t)\S/.test(line)) {
+      flushParagraph();
+      flushList();
+      code = { language: "", lines: [line.replace(/^( {4}|\t)/, "")] };
       continue;
     }
 
     if (!line.trim()) {
+      flushCode();
       flushParagraph();
       flushList();
       continue;
@@ -60,6 +79,7 @@ function parse(markdown: string): Block[] {
 
     const heading = /^\s*#{1,4}\s+(.*)$/.exec(line);
     if (heading) {
+      flushCode();
       flushParagraph();
       flushList();
       blocks.push({ kind: "heading", text: heading[1] ?? "" });
@@ -70,6 +90,7 @@ function parse(markdown: string): Block[] {
     const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
 
     if (bullet || ordered) {
+      flushCode();
       flushParagraph();
       const isOrdered = Boolean(ordered);
       if (!list || list.ordered !== isOrdered) {
@@ -80,17 +101,29 @@ function parse(markdown: string): Block[] {
       continue;
     }
 
+    flushCode();
     flushList();
     paragraph.push(line.trim());
   }
 
-  if (code) {
-    blocks.push({ kind: "code", language: code.language, code: code.lines.join("\n") });
-  }
+  flushCode();
   flushParagraph();
   flushList();
 
   return blocks;
+}
+
+function dedent(value: string): string {
+  const lines = value.split("\n");
+  while (lines.length > 0 && lines[0]?.trim() === "") lines.shift();
+  while (lines.length > 0 && lines[lines.length - 1]?.trim() === "") lines.pop();
+
+  const indents = lines
+    .filter((line) => line.trim())
+    .map((line) => /^ */.exec(line)?.[0].length ?? 0);
+  const common = indents.length > 0 ? Math.min(...indents) : 0;
+
+  return lines.map((line) => line.slice(common)).join("\n");
 }
 
 function inline(text: string): ReactNode[] {
@@ -125,6 +158,64 @@ function inline(text: string): ReactNode[] {
   return nodes;
 }
 
+function CodeBlock({ code, language }: { code: string; language: string }) {
+  const [text, setText] = useState(code);
+  const [formatted, setFormatted] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  function toggleFormat() {
+    if (formatted) {
+      setText(code);
+      setFormatted(false);
+      return;
+    }
+    setText(formatCode(code, language));
+    setFormatted(true);
+  }
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      // Clipboard may be blocked; the block is still selectable.
+    }
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-line bg-bg">
+      <div className="flex items-center justify-between gap-2 border-b border-line bg-panel2/60 px-3 py-1.5">
+        <span className="font-mono text-[10px] tracking-wide text-muted uppercase">
+          {language || "code"}
+        </span>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={toggleFormat}
+            className="rounded-md px-2 py-1 text-[11px] text-muted transition hover:bg-panel hover:text-fg"
+            title={formatted ? "Show original" : "Pretty print this block"}
+          >
+            {formatted ? "Original" : "Format"}
+          </button>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            className="icon-btn size-6"
+            title={copied ? "Copied" : "Copy code"}
+            aria-label={copied ? "Copied" : "Copy code"}
+          >
+            {copied ? <IconCheck width={12} height={12} /> : <IconCopy width={12} height={12} />}
+          </button>
+        </div>
+      </div>
+      <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed whitespace-pre">
+        <code>{text}</code>
+      </pre>
+    </div>
+  );
+}
+
 export function MarkdownLite({ text }: { text: string }) {
   const blocks = useMemo(() => parse(text), [text]);
 
@@ -157,12 +248,11 @@ export function MarkdownLite({ text }: { text: string }) {
 
         if (block.kind === "code") {
           return (
-            <pre
-              key={index}
-              className="overflow-x-auto rounded-xl border border-line bg-bg p-3 font-mono text-[12px] leading-relaxed"
-            >
-              <code>{block.code}</code>
-            </pre>
+            <CodeBlock
+              key={`${index}-${block.code.length}`}
+              code={block.code}
+              language={block.language}
+            />
           );
         }
 

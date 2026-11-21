@@ -3,9 +3,11 @@
 A realtime collaborative code editor with an AI explainer, built for IBM Cloud.
 
 Open a link and you land in a Monaco editor that syncs through Yjs. Everyone gets
-coloured cursors and presence, every room has a read-only link, saved rooms keep
+coloured cursors and presence, the Share dialog hands out viewer / commentor /
+editor links, signed-in participants get live session chat, saved rooms keep
 version history, and a watsonx.ai side panel can explain a selection, look for
-bugs, or suggest comments — without ever editing the document.
+bugs, or suggest comments — without ever editing the document. Pretty print is
+available both in the editor and on code blocks in AI answers.
 
 ```
 Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres + Auth
@@ -18,18 +20,19 @@ Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres 
 
 ## What is in the box
 
-| Area        | Implementation                                                                                   |
-| ----------- | ------------------------------------------------------------------------------------------------ |
-| Editor      | Monaco, 22 languages, auto-detected on paste, light/dark themes                                  |
-| Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs                                |
-| Presence    | Awareness names + colours, remote selections via `y-monaco`                                      |
-| Access      | Owner / editor / viewer, signed room tokens, read-only links                                     |
-| Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`                                   |
-| Versions    | Manual snapshots, restore for every participant, newest 50 kept                                  |
-| Library     | Dashboard with server-side search, copy links, delete, fork                                      |
-| AI          | Granite chat streaming, explain / bugs / comments, never auto-applied                            |
-| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing                                 |
-| Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup, optional IBM ICR images |
+| Area        | Implementation                                                                                      |
+| ----------- | --------------------------------------------------------------------------------------------------- |
+| Editor      | Monaco, 22 languages, auto-detected on paste, pretty print, light/dark themes                       |
+| Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs                                   |
+| Presence    | Awareness names + colours, remote selections via `y-monaco`                                         |
+| Access      | Owner / editor / commentor / viewer, signed room tokens, share dialog with 30-day access links      |
+| Chat        | Session-scoped live chat over the same WebSocket, signed-in participants only                       |
+| Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`                                      |
+| Versions    | Manual snapshots, restore for every participant, newest 50 kept                                     |
+| Library     | Dashboard with server-side search, copy links, delete, fork                                         |
+| AI          | Granite chat streaming, explain / bugs / comments, fenced code with Format/Copy, never auto-applied |
+| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing                                    |
+| Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup, optional IBM ICR images    |
 
 ## Repository layout
 
@@ -198,7 +201,8 @@ runbook for accounts that can create Code Engine projects.
 | ----------------------------------------------- | -------------- | --------------------------------------------- |
 | `POST /api/rooms`                               | optional       | Create a room (anonymous rooms always expire) |
 | `GET/PATCH/DELETE /api/rooms/[slug]`            | cookie / owner | Read, rename, delete                          |
-| `POST /api/rooms/[slug]/token`                  | room access    | Mint the 2-hour room JWT                      |
+| `POST /api/rooms/[slug]/token`                  | room access    | Mint the 2-hour room JWT (`?access=` honored) |
+| `POST /api/rooms/[slug]/share`                  | editor/owner   | Mint a 30-day signed access link              |
 | `GET/POST /api/rooms/[slug]/snapshots`          | room token     | List and create versions                      |
 | `GET /api/rooms/[slug]/snapshots/[id]`          | room token     | Fetch a version for restore                   |
 | `GET /api/rooms/[slug]/snapshots/[id]/download` | room token     | Download the COS snapshot JSON                |
@@ -212,12 +216,19 @@ The realtime server exposes `GET /health` and upgrades at
 ## How the realtime layer works
 
 - The web app mints a short-lived HS256 room token with `sub`, `room`, `role`
-  and an optional display name.
+  (owner / editor / commentor / viewer), an optional display name and a
+  `signedIn` flag.
+- Share links are separate signed JWTs (`typ: "share"`) that carry only the room
+  and the chosen access level. They last 30 days and are exchanged for a room
+  token when opened; owner and read-only-key sessions take precedence.
 - The realtime server verifies the token, loads the room through
   `get_room_state`, and speaks the standard y-websocket wire format
   (`y-protocols/sync` + awareness). Stock `y-websocket` clients work.
-- Read-only viewers may request state and broadcast presence, but their document
-  updates are dropped before they reach the shared `Y.Doc`.
+- Viewers and commentors may request state and broadcast presence, but their
+  document updates are dropped before they reach the shared `Y.Doc`.
+- Chat uses a custom binary message on the same socket. It is kept in memory for
+  the life of the room, replays recent messages on join, and only accepts posts
+  from tokens with `signedIn: true`.
 - Changes are debounced (7 s) and written through `save_room_state`, which
   accepts base64 to avoid PostgREST's `bytea` encoding quirks.
 - When the last participant leaves, the room is saved and evicted after 15
@@ -243,8 +254,8 @@ The realtime server exposes `GET /health` and upgrades at
   scaling needs a shared pub/sub layer (Redis, NATS) first.
 - Snapshot restore replaces the visible document content; it does not rewrite
   Yjs history.
-- Chat, image uploads and password-protected rooms from the original prototype
-  were intentionally not ported. Private rooms plus read-only links cover the
+- Image uploads and password-protected rooms from the original prototype were
+  intentionally not ported. Signed access links and private rooms cover the
   same teaching workflow.
 - The editor bundle is large because Monaco ships its language services. The
   workers are code-split, so the first paint is not blocked by them.

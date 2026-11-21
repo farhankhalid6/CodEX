@@ -24,16 +24,27 @@ import {
   type RoomRole,
 } from "@codex/shared";
 import { CodeEditor } from "@/components/editor/code-editor";
-import { IconCode, IconDownload, IconEye, IconLink, IconPencil } from "@/components/icons";
+import {
+  IconChat,
+  IconCode,
+  IconDownload,
+  IconEye,
+  IconFormat,
+  IconPencil,
+  IconShare,
+} from "@/components/icons";
 import { Presence, type Peer } from "@/components/room/presence";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AiPanel } from "@/components/room/ai-panel";
+import { ChatPanel } from "@/components/room/chat-panel";
+import { ShareDialog } from "@/components/room/share-dialog";
 import { VersionsPanel } from "@/components/room/versions-panel";
 import { getClientId, getDisplayName, setDisplayName } from "@/lib/client-storage";
+import { formatCode } from "@/lib/format-code";
 
 type Editor = MonacoEditor.IStandaloneCodeEditor;
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
-type SidePanel = "ai" | "versions";
+type SidePanel = "ai" | "chat" | "versions";
 
 const AUTO_LANGUAGE_ORIGIN = "auto-language";
 const INIT_LANGUAGE_ORIGIN = "init-language";
@@ -45,10 +56,11 @@ interface Props {
   initialLanguage: string;
   role: RoomRole;
   canEdit: boolean;
-  readOnlySlug: string | null;
   displayName: string | null;
   expiresAt: string | null;
   viewKey: string | null;
+  signedIn: boolean;
+  shareToken: string | null;
 }
 
 interface AwarenessUser {
@@ -120,10 +132,11 @@ export function RoomClient({
   initialLanguage,
   role,
   canEdit,
-  readOnlySlug,
   displayName,
   expiresAt,
   viewKey,
+  signedIn,
+  shareToken,
 }: Props) {
   const initial = isLanguage(initialLanguage) ? initialLanguage : DEFAULT_LANGUAGE;
 
@@ -142,6 +155,7 @@ export function RoomClient({
   const [selection, setSelection] = useState("");
   const [panel, setPanel] = useState<SidePanel>("ai");
   const [userName, setUserName] = useState(displayName ?? "");
+  const [shareOpen, setShareOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const clientIdRef = useRef("");
@@ -204,6 +218,7 @@ export function RoomClient({
           clientId,
           displayName: userNameRef.current,
           viewKey: viewKey ?? undefined,
+          shareToken: shareToken ?? undefined,
         }),
       });
 
@@ -312,7 +327,7 @@ export function RoomClient({
       }
       ydoc.destroy();
     };
-  }, [attempt, slug, displayName, viewKey]);
+  }, [attempt, slug, displayName, viewKey, shareToken]);
 
   /* Language is shared through the room's Y.Map, not through the URL. */
   useEffect(() => {
@@ -482,20 +497,22 @@ export function RoomClient({
     }
   }
 
-  function copyEditLink() {
-    void copy(`${window.location.origin}/r/${slug}`, "Edit link copied");
-  }
+  function formatDocument() {
+    if (!doc || !canEdit) return;
 
-  function copyViewLink() {
-    if (readOnlySlug) {
-      void copy(
-        `${window.location.origin}/r/${slug}?view=${readOnlySlug}`,
-        "Read-only link copied",
-      );
+    const text = doc.getText(Y_TEXT_KEY);
+    const formatted = formatCode(text.toString(), language);
+    if (formatted === text.toString()) {
+      showToast("Already formatted");
       return;
     }
 
-    void copy(window.location.href, "Link copied");
+    doc.transact(() => {
+      text.delete(0, text.length);
+      text.insert(0, formatted);
+    }, "format");
+
+    showToast("Code formatted");
   }
 
   function download() {
@@ -596,25 +613,17 @@ export function RoomClient({
 
         <Presence peers={peers} onRenameSelf={renameSelf} />
 
-        <button
-          type="button"
-          onClick={copyEditLink}
-          className="btn btn-ghost h-9 gap-1.5 px-2.5"
-          title="Copy the edit link"
-        >
-          <IconLink width={15} height={15} />
-          <span className="hidden lg:inline">Share</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={copyViewLink}
-          className="btn btn-ghost h-9 gap-1.5 px-2.5"
-          title={readOnlySlug ? "Copy the read-only link" : "Copy this link"}
-        >
-          <IconEye width={15} height={15} />
-          <span className="hidden xl:inline">Read-only</span>
-        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            onClick={() => setShareOpen(true)}
+            className="btn btn-ghost h-9 gap-1.5 px-2.5"
+            title="Share this room"
+          >
+            <IconShare width={15} height={15} />
+            <span className="hidden lg:inline">Share</span>
+          </button>
+        ) : null}
 
         <button
           type="button"
@@ -653,6 +662,18 @@ export function RoomClient({
             onSelectionChange={onSelectionChange}
           />
 
+          {canEdit ? (
+            <button
+              type="button"
+              onClick={formatDocument}
+              className="btn btn-soft absolute top-3 right-4 z-10 h-8 gap-1.5 px-2.5 text-xs shadow-lg"
+              title={`Pretty print ${LANGUAGE_LABELS[language]} code`}
+            >
+              <IconFormat width={14} height={14} />
+              Format
+            </button>
+          ) : null}
+
           {!canEdit ? (
             <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-line bg-panel/95 px-3 py-1.5 text-[11px] text-muted shadow-lg backdrop-blur">
               Read-only view — changes are disabled
@@ -664,15 +685,25 @@ export function RoomClient({
           <div className="flex shrink-0 gap-1 border-b border-line p-2">
             <button
               type="button"
-              className="btn btn-ghost flex-1 data-[active=true]:bg-panel2 data-[active=true]:text-fg"
+              className="btn btn-ghost flex-1 gap-1.5 px-2 data-[active=true]:bg-panel2 data-[active=true]:text-fg"
               data-active={panel === "ai"}
               onClick={() => setPanel("ai")}
             >
-              AI explainer
+              AI
+              <span className="hidden sm:inline">explainer</span>
             </button>
             <button
               type="button"
-              className="btn btn-ghost flex-1 data-[active=true]:bg-panel2 data-[active=true]:text-fg"
+              className="btn btn-ghost flex-1 gap-1.5 px-2 data-[active=true]:bg-panel2 data-[active=true]:text-fg"
+              data-active={panel === "chat"}
+              onClick={() => setPanel("chat")}
+            >
+              <IconChat width={14} height={14} />
+              Chat
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost flex-1 gap-1.5 px-2 data-[active=true]:bg-panel2 data-[active=true]:text-fg"
               data-active={panel === "versions"}
               onClick={() => setPanel("versions")}
             >
@@ -680,7 +711,7 @@ export function RoomClient({
             </button>
           </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto p-3">
+          <div className={`min-h-0 flex-1 ${panel === "chat" ? "p-3" : "overflow-y-auto p-3"}`}>
             {panel === "ai" ? (
               <AiPanel
                 roomSlug={slug}
@@ -688,6 +719,14 @@ export function RoomClient({
                 selection={selection}
                 token={token}
                 onSelectAll={selectAll}
+              />
+            ) : panel === "chat" ? (
+              <ChatPanel
+                slug={slug}
+                provider={provider}
+                status={status}
+                signedIn={signedIn}
+                name={userName}
               />
             ) : (
               <VersionsPanel
@@ -711,6 +750,14 @@ export function RoomClient({
           {toast}
         </div>
       ) : null}
+
+      <ShareDialog
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        slug={slug}
+        token={token}
+        onCopied={showToast}
+      />
     </div>
   );
 }

@@ -56,3 +56,22 @@ export const Y_META_KEY = "meta";
 
 /** Awareness field holding `{ name, color }`. */
 export const AWARENESS_USER_KEY = "user";
+
+/** `Y.Array` key holding the live room chat. */
+export const Y_CHAT_KEY = "chat";
+
+/** Access levels that can be handed out from the share dialog. */
+export const ROOM_ACCESS_LEVELS = ["viewer", "commentor", "editor"] as const;
+export type RoomAccessLevel = (typeof ROOM_ACCESS_LEVELS)[number];
+
+export const ACCESS_LEVEL_LABELS: Record<RoomAccessLevel, string> = {
+  viewer: "Viewer — read only",
+  commentor: "Commentor — chat only",
+  editor: "Editor — can edit code",
+};
+
+/** Share links stay valid for 30 days; room tokens are still minted for 2 h. */
+export const SHARE_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+
+export const CHAT_MESSAGE_MAX_CHARS = 500;
+export const CHAT_KEEP_PER_ROOM = 200;

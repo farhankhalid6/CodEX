@@ -18,10 +18,14 @@ free, no-card cloud stack.
 
 - Open a link and land in a **Monaco** editor; everyone in the room syncs through **Yjs**.
 - Participants get **coloured cursors**, names and presence.
-- Every room has a **read-only link**; there are anonymous expiring rooms and saved rooms.
+- The **Share dialog** mints viewer / commentor / editor links with a copy button.
+- Signed-in participants get **live session chat** over the same WebSocket.
+- There are anonymous expiring rooms and saved rooms.
 - **Snapshots** give manual versions, restore and JSON download.
 - The **AI side panel** explains a selection, finds bugs or suggests comments using
   IBM **watsonx.ai / Granite** — streamed, and **never applied to the document**.
+  Code blocks keep their indentation and have Format/Copy buttons.
+- **Pretty print** works in the editor and on AI code blocks.
 - A signed-in **dashboard** searches your rooms and lets you copy, delete or fork.
 
 Live deployment:
@@ -103,12 +107,14 @@ service-role client. One in-memory `Y.Doc` per room with:
 - `Y.Text("content")` — the code
 - `Y.Map("meta")` — room metadata
 - awareness protocol — names, colours, remote selections
+- an in-memory chat array (custom wire message, session-scoped)
 
 ### Shared (`packages/shared`)
 
 Single source of truth for IDs, limits, language list, colour palette, Zod
-schemas and `signRoomToken` / `verifyRoomToken`. Both web and realtime import it,
-which is why room-token rules can never drift between them.
+schemas, `signRoomToken` / `verifyRoomToken`, `signShareToken` /
+`verifyShareToken`, access levels and the chat wire codec. Both web and realtime
+import it, which is why token and chat rules can never drift between them.
 
 ### Cleanup (`jobs/cleanup`)
 
@@ -148,12 +154,18 @@ State is encoded as base64 in RPC arguments to avoid PostgREST `bytea` issues.
 - **Sign-in:** Supabase magic link only. `GET /auth/callback` exchanges the code
   for a session and sanitises the `next` redirect.
 - **Room token:** HS256 JWT with `typ: "room"` and claims `sub`, `room`, `role`,
-  optional `name`; 2-hour TTL, minimum 32-character secret, minted by
-  `POST /api/rooms/[slug]/token`. The client refreshes it before expiry.
-- **Roles:** `owner`, `editor`, `viewer`.
+  optional `name` and `signedIn`; 2-hour TTL, minimum 32-character secret, minted
+  by `POST /api/rooms/[slug]/token`. The client refreshes it before expiry.
+- **Share link:** separate HS256 JWT with `typ: "share"` and claims `room`,
+  `role` (viewer / commentor / editor); 30-day TTL, minted by
+  `POST /api/rooms/[slug]/share` for editors and owners only. The room page and
+  token route verify it; owner and read-only-key sessions take precedence.
+- **Roles:** `owner`, `editor`, `commentor`, `viewer`. Only owner/editor may change
+  code; chat works for every role but posting requires `signedIn: true`.
 - **Decision point:** `resolveAccess()` in `lib/rooms.ts`:
   expired → denied; valid read-only slug → `viewer`; signed-in owner → `owner`;
   wrong `view` key never falls back to editor; public link without a key → `editor`.
+  A verified share link then supplies the role when no stronger session exists.
 - The realtime server verifies the same JWT with the same shared helper, so web
   and WebSocket cannot disagree about who may edit.
 
@@ -165,8 +177,10 @@ State is encoded as base64 in RPC arguments to avoid PostgREST `bytea` issues.
 - Rejects: wrong origin (403, exact origin allowlist), bad token (401),
   unknown room (404), expired room (410), full room (429).
 - Supabase access tokens are also accepted; user lookup is cached 5 minutes.
-- Viewers may request sync state and broadcast awareness, but their document
-  updates are dropped before touching the shared `Y.Doc`.
+- Viewers and commentors may request sync state and broadcast awareness, but
+  their document updates are dropped before touching the shared `Y.Doc`.
+- Chat messages are a custom binary type (`4`), validated and broadcast to every
+  connection; history replays on join and is discarded when the room is evicted.
 - 30-second ping/pong heartbeat; 300 messages per 10 seconds per connection.
 - Saves are debounced (7 s), written on last disconnect, on idle eviction
   (15 min) and on graceful shutdown.
@@ -195,7 +209,10 @@ Limits (defaults): 8,000 input chars, 12 requests per user / 20 per IP per
 salted SHA-256 hashes, never stored raw.
 
 **No code path applies model output to the document.** Results only render in a
-side panel with lightweight Markdown.
+side panel with lightweight Markdown. The renderer preserves whitespace and
+indented code runs, and every fenced block has Format/Copy buttons. The system
+prompt now explicitly requires fenced code blocks with a language tag so
+indentation survives streaming.
 
 ---
 
@@ -226,7 +243,8 @@ All routes are Node runtime; request bodies are validated with Zod.
 | `GET /api/rooms/[slug]`                         | session / view key        | Metadata + effective role; 410 if expired                                                                       |
 | `PATCH /api/rooms/[slug]`                       | owner session             | Rename, change language or visibility                                                                           |
 | `DELETE /api/rooms/[slug]`                      | owner session             | Delete room and cascade rows                                                                                    |
-| `POST /api/rooms/[slug]/token`                  | room access               | Mint the 2-hour room JWT                                                                                        |
+| `POST /api/rooms/[slug]/token`                  | room access               | Mint the 2-hour room JWT (`access` share token honored)                                                         |
+| `POST /api/rooms/[slug]/share`                  | editor/owner              | Mint a 30-day signed viewer/commentor/editor link                                                               |
 | `GET /api/rooms/[slug]/snapshots`               | room token                | List newest 60 version summaries                                                                                |
 | `POST /api/rooms/[slug]/snapshots`              | editor/owner              | Create snapshot + optional COS mirror                                                                           |
 | `GET /api/rooms/[slug]/snapshots/[id]`          | room token                | Fetch snapshot for restore                                                                                      |
@@ -312,7 +330,7 @@ GitHub Actions secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 
 ## 13. Verification performed
 
-- Local: `npm run build`, `npm run typecheck`, `npm test` (23 tests), `npm run format:check`.
+- Local: `npm run build`, `npm run typecheck`, `npm test` (29 tests), `npm run format:check`.
 - Web health: `ok: true`, `database: true`, `aiConfigured: true`.
 - Realtime health: `ok: true`, service `codeshare-realtime`.
 - WebSocket: two clients synced a document; read-only room cleanup verified.
@@ -327,7 +345,7 @@ GitHub Actions secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 
 - One realtime instance: horizontal scaling needs shared pub/sub (Redis/NATS).
 - Snapshot restore replaces visible content, not Yjs history.
-- No chat, image upload or password rooms in this version.
+- No image upload or password rooms in this version; chat is session-scoped and in-memory.
 - Monaco makes the editor bundle large, though workers are code-split.
 - Supabase magic-link email rate limit observed at 2 emails/hour.
 - Code Engine remains optional and paid; do not deploy it on the free stack.

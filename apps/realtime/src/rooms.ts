@@ -1,7 +1,17 @@
 import { WebSocket, type RawData } from "ws";
 import * as Y from "yjs";
 import { Awareness, removeAwarenessStates } from "y-protocols/awareness";
-import { Y_META_KEY, Y_TEXT_KEY, type RoomRole } from "@codex/shared";
+import {
+  CHAT_KEEP_PER_ROOM,
+  Y_META_KEY,
+  Y_TEXT_KEY,
+  canEditRole,
+  decodeChat,
+  encodeChat,
+  isChatMessage,
+  type ChatEntry,
+  type RoomRole,
+} from "@codex/shared";
 import type { Config } from "./config.js";
 import type { Principal } from "./auth.js";
 import { logger } from "./logger.js";
@@ -23,6 +33,7 @@ interface ConnInfo {
   role: RoomRole;
   name?: string;
   readOnly: boolean;
+  signedIn: boolean;
   ws: WebSocket;
   isAlive: boolean;
   windowStart: number;
@@ -37,6 +48,8 @@ export interface Room {
   meta: Y.Map<unknown>;
   awareness: Awareness;
   conns: Map<WebSocket, ConnInfo>;
+  /** Session-scoped chat; kept in memory and cleared when the room is evicted. */
+  chat: ChatEntry[];
   expiresAt: number | null;
   dirty: boolean;
   revision: number;
@@ -151,6 +164,7 @@ export class RoomManager {
       meta,
       awareness,
       conns: new Map(),
+      chat: [],
       expiresAt: stored.expiresAt ? stored.expiresAt.getTime() : null,
       dirty: !hadLanguage,
       revision: 0,
@@ -208,7 +222,8 @@ export class RoomManager {
       id: crypto.randomUUID(),
       role: principal.role,
       name: principal.name,
-      readOnly: principal.role === "viewer",
+      readOnly: !canEditRole(principal.role),
+      signedIn: principal.signedIn,
       ws,
       isAlive: true,
       windowStart: Date.now(),
@@ -221,6 +236,9 @@ export class RoomManager {
 
     this.send(ws, encodeSyncStep1(room.doc));
     this.send(ws, encodeAwareness(room.awareness));
+    if (room.chat.length > 0) {
+      this.send(ws, encodeChat({ kind: "history", messages: room.chat }));
+    }
 
     ws.on("pong", () => {
       conn.isAlive = true;
@@ -237,6 +255,27 @@ export class RoomManager {
       if (!this.allowMessage(conn)) {
         logger.warn("rate limit hit", { room: room.id, conn: conn.id });
         ws.close(1008, "message rate exceeded");
+        return;
+      }
+
+      // Chat is session-scoped and works for every role, but only signed-in
+      // participants may post. It never touches the shared Y.Doc.
+      if (isChatMessage(bytes)) {
+        const payload = decodeChat(bytes);
+        if (payload?.kind !== "message") return;
+        if (!conn.signedIn) {
+          logger.debug("chat rejected for anonymous participant", {
+            room: room.id,
+            conn: conn.id,
+          });
+          return;
+        }
+
+        room.chat.push(payload.entry);
+        if (room.chat.length > CHAT_KEEP_PER_ROOM) {
+          room.chat.splice(0, room.chat.length - CHAT_KEEP_PER_ROOM);
+        }
+        this.broadcast(room, encodeChat({ kind: "message", entry: payload.entry }), ws);
         return;
       }
 

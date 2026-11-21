@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { verifyShareToken, type RoomRole } from "@codex/shared";
 import { IconEye, IconLock } from "@/components/icons";
 import { SiteHeader } from "@/components/site-header";
 import { displayNameFor, getCurrentUser } from "@/lib/auth";
+import { env } from "@/lib/env";
 import { getRoomBySlug } from "@/lib/room-queries";
 import { isExpired, resolveAccess } from "@/lib/rooms";
 import { RoomClient } from "./room-client";
@@ -11,7 +13,7 @@ export const dynamic = "force-dynamic";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ view?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; access?: string | string[] }>;
 }
 
 export async function generateMetadata({ params }: Pick<PageProps, "params">) {
@@ -27,14 +29,32 @@ export async function generateMetadata({ params }: Pick<PageProps, "params">) {
 
 export default async function RoomPage({ params, searchParams }: PageProps) {
   const { slug } = await params;
-  const { view } = await searchParams;
+  const { view, access } = await searchParams;
   const viewKey = Array.isArray(view) ? (view[0] ?? null) : (view ?? null);
+  const shareToken = Array.isArray(access) ? (access[0] ?? null) : (access ?? null);
 
   const room = await getRoomBySlug(slug);
   if (!room) notFound();
 
   const user = await getCurrentUser();
-  const role = resolveAccess(room, user?.id ?? null, viewKey);
+  const sessionRole = resolveAccess(room, user?.id ?? null, viewKey);
+
+  let role: RoomRole | null = sessionRole;
+  let effectiveShareToken: string | null = null;
+
+  // Owner sessions and read-only keys take precedence. Otherwise a valid
+  // signed share link decides the access level for this visitor.
+  if (sessionRole !== "owner" && sessionRole !== "viewer" && shareToken) {
+    try {
+      const claims = await verifyShareToken(env("ROOM_TOKEN_SECRET"), shareToken);
+      if (claims.room === room.id) {
+        role = claims.role;
+        effectiveShareToken = shareToken;
+      }
+    } catch {
+      // Invalid or expired links fall back to the implicit role, if any.
+    }
+  }
 
   if (!role) {
     return (
@@ -55,10 +75,11 @@ export default async function RoomPage({ params, searchParams }: PageProps) {
       initialLanguage={room.language}
       role={role}
       canEdit={role === "owner" || role === "editor"}
-      readOnlySlug={role === "viewer" ? null : room.read_only_slug}
       displayName={await displayNameFor(user)}
       expiresAt={room.expires_at}
       viewKey={viewKey}
+      signedIn={Boolean(user)}
+      shareToken={effectiveShareToken}
     />
   );
 }

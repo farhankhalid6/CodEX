@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { RoomRole } from "@codex/shared";
+import { canEditRole, type RoomRole } from "@codex/shared";
 
 const ID_ALPHABET = "abcdefghijkmnopqrstuvwxyz23456789";
 
@@ -75,5 +75,5 @@ export function resolveAccess(
 }
 
 export function canEdit(role: RoomRole | null): boolean {
-  return role === "owner" || role === "editor";
+  return role !== null && canEditRole(role);
 }

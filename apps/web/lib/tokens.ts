@@ -6,10 +6,11 @@ export async function mintRoomToken(
   role: RoomRole,
   sub: string,
   name?: string,
+  signedIn = false,
 ): Promise<string> {
   return signRoomToken(
     env("ROOM_TOKEN_SECRET"),
-    { sub, room: roomId, role, name },
+    { sub, room: roomId, role, name, signedIn },
     ROOM_TOKEN_TTL_SECONDS,
   );
 }

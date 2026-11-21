@@ -1,6 +1,13 @@
 import { SignJWT, jwtVerify, type JWTPayload } from "jose";
 
-export type RoomRole = "owner" | "editor" | "viewer";
+export type RoomRole = "owner" | "editor" | "commentor" | "viewer";
+
+export const ROOM_ROLES: readonly RoomRole[] = ["owner", "editor", "commentor", "viewer"];
+
+/** Roles that may change the shared code. */
+export function canEditRole(role: RoomRole): boolean {
+  return role === "owner" || role === "editor";
+}
 
 export interface RoomTokenClaims {
   /** Stable identifier for this participant (auth uid or random guest id). */
@@ -8,6 +15,8 @@ export interface RoomTokenClaims {
   room: string;
   role: RoomRole;
   name?: string;
+  /** True when the token came from a signed-in Supabase session. */
+  signedIn?: boolean;
 }
 
 export interface VerifiedRoomToken extends RoomTokenClaims {
@@ -32,6 +41,7 @@ export async function signRoomToken(
     room: claims.room,
     role: claims.role,
     name: claims.name,
+    signedIn: claims.signedIn === true,
   };
   return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
@@ -50,15 +60,16 @@ export async function verifyRoomToken(secret: string, token: string): Promise<Ve
   if (typeof payload.room !== "string" || typeof payload.sub !== "string") {
     throw new Error("malformed room token");
   }
-  if (payload.role !== "owner" && payload.role !== "editor" && payload.role !== "viewer") {
+  if (!(ROOM_ROLES as readonly string[]).includes(String(payload.role))) {
     throw new Error("malformed room token role");
   }
 
   return {
     sub: payload.sub,
     room: payload.room,
-    role: payload.role,
+    role: payload.role as RoomRole,
     name: typeof payload.name === "string" ? payload.name : undefined,
+    signedIn: payload.signedIn === true,
     exp: payload.exp ?? 0,
     iat: payload.iat ?? 0,
   };

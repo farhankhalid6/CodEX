@@ -5,6 +5,7 @@ import {
   MAX_AI_INPUT_CHARS,
   MAX_CODE_CHARS,
   MAX_SNAPSHOT_BASE64_CHARS,
+  ROOM_ACCESS_LEVELS,
   ROOM_ID_PATTERN,
 } from "./constants.js";
 import { DEFAULT_LANGUAGE, isLanguage, type Language } from "./languages.js";
@@ -52,6 +53,10 @@ export const aiRequestSchema = z.object({
 
 export const forkRoomSchema = z.object({
   title: z.string().trim().min(1).max(120).optional(),
+});
+
+export const shareRequestSchema = z.object({
+  access: z.enum(ROOM_ACCESS_LEVELS),
 });
 
 export type CreateRoomInput = z.infer<typeof createRoomSchema>;

@@ -7,6 +7,8 @@ export interface Principal {
   sub: string;
   role: RoomRole;
   name?: string;
+  /** Room chat is only available to signed-in participants. */
+  signedIn: boolean;
 }
 
 interface CachedUser {
@@ -38,7 +40,12 @@ export class Authenticator {
     try {
       const claims = await verifyRoomToken(this.config.roomTokenSecret, token);
       if (claims.room !== roomId) return null;
-      return { sub: claims.sub, role: claims.role, name: claims.name };
+      return {
+        sub: claims.sub,
+        role: claims.role,
+        name: claims.name,
+        signedIn: claims.signedIn === true,
+      };
     } catch {
       // Not a room token; fall through to Supabase auth.
     }
@@ -55,10 +62,10 @@ export class Authenticator {
     if (error || !data) return null;
 
     if (data.owner_id && data.owner_id === userId) {
-      return { sub: userId, role: "owner" };
+      return { sub: userId, role: "owner", signedIn: true };
     }
     if (data.visibility === "public-link") {
-      return { sub: userId, role: "editor" };
+      return { sub: userId, role: "editor", signedIn: true };
     }
 
     logger.debug("rejected supabase user for private room", { room: roomId, userId });

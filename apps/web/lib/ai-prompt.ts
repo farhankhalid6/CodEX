@@ -13,6 +13,8 @@ Rules:
 - Never claim to have changed, saved, run, or executed anything. You cannot edit the document.
 - Do not invent APIs, line numbers, or behaviour you cannot infer from the snippet. Say when something is uncertain.
 - Answer in Markdown. Keep it skimmable: short paragraphs, bullets, fenced code only when useful.
+- When you show code, ALWAYS use a fenced code block with the language on the first line (for example \`\`\`python). Never use indentation-only code blocks and never put multi-line code inline.
+- Preserve the original indentation of code inside fenced blocks exactly; do not flatten or re-wrap it.
 - If the snippet is too small or truncated to answer well, say what is missing.`;
 
 const ACTION_INSTRUCTIONS: Record<AiAction, string> = {
