@@ -54,11 +54,11 @@ Render reads `render.yaml` from the repo root.
    `codeshare-realtime`.
 3. Fill the `sync: false` values:
 
-   | Variable                    | Value                                                            |
-   | --------------------------- | ---------------------------------------------------------------- |
-   | `SUPABASE_URL`              | `https://<project-ref>.supabase.co`                              |
-   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key                                        |
-   | `ROOM_TOKEN_SECRET`         | Same 32+ char secret used by the web app                         |
+   | Variable                    | Value                                                                  |
+   | --------------------------- | ---------------------------------------------------------------------- |
+   | `SUPABASE_URL`              | `https://<project-ref>.supabase.co`                                    |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase service-role key                                              |
+   | `ROOM_TOKEN_SECRET`         | Same 32+ char secret used by the web app                               |
    | `REALTIME_ALLOWED_ORIGINS`  | `https://codeshare-web-kappa.vercel.app` (update after Vercel deploys) |
 
    `NODE_ENV=production` and `NODE_VERSION=22` come from the blueprint. Render
@@ -91,7 +91,7 @@ below.
    | ------------------------------- | ------------------------------------------ |
    | `NEXT_PUBLIC_SUPABASE_URL`      | `https://<project-ref>.supabase.co`        |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key                          |
-   | `NEXT_PUBLIC_SITE_URL`          | `https://codeshare-web-kappa.vercel.app`         |
+   | `NEXT_PUBLIC_SITE_URL`          | `https://codeshare-web-kappa.vercel.app`   |
    | `NEXT_PUBLIC_REALTIME_URL`      | `wss://codeshare-realtime.onrender.com/ws` |
 
    `NEXT_PUBLIC_*` values are inlined during `next build`. After changing one,
@@ -133,10 +133,10 @@ The keep-warm and cleanup workflows need these repository settings:
 
 **Variables**
 
-| Name                  | Value                                            |
-| --------------------- | ------------------------------------------------ |
-| `WEB_HEALTH_URL`      | `https://codeshare-web-kappa.vercel.app/api/health`    |
-| `REALTIME_HEALTH_URL` | `https://codeshare-realtime.onrender.com/health` |
+| Name                  | Value                                               |
+| --------------------- | --------------------------------------------------- |
+| `WEB_HEALTH_URL`      | `https://codeshare-web-kappa.vercel.app/api/health` |
+| `REALTIME_HEALTH_URL` | `https://codeshare-realtime.onrender.com/health`    |
 
 **Secrets**
 
