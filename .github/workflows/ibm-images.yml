@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  IMAGE_PREFIX: icr.io/${{ secrets.ICR_NAMESPACE }}
+  IMAGE_PREFIX: in.icr.io/${{ secrets.ICR_NAMESPACE }}
 
 jobs:
   images:
