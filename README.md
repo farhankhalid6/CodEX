@@ -162,6 +162,12 @@ The default is the free, no-card stack described in
 5. Re-deploy Vercel after changing any `NEXT_PUBLIC_*` value — Next inlines them
    at build time.
 
+Live endpoints for this deployment:
+
+- Web + API: https://codeshare-web-kappa.vercel.app
+- Realtime: `wss://codeshare-realtime.onrender.com/ws`
+- Health: https://codeshare-web-kappa.vercel.app/api/health
+
 watsonx.ai and IBM COS remain part of the running app. A manual
 `.github/workflows/ibm-images.yml` can also build and push the Docker images to
 the free IBM Container Registry namespace without deploying them.
