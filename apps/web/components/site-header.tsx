@@ -13,7 +13,7 @@ export function SiteHeader({ username }: Props) {
         <span className="grid size-8 place-items-center rounded-xl bg-accent-strong text-white shadow-lg shadow-[color-mix(in_srgb,var(--accent-strong)_35%,transparent)]">
           <IconCode width={17} height={17} strokeWidth={2.4} />
         </span>
-        <span className="text-[15px] font-semibold tracking-tight">CodeShare</span>
+        <span className="text-[15px] font-semibold tracking-tight">CodEX</span>
       </Link>
 
       <nav className="flex items-center gap-1.5">

@@ -1,4 +1,4 @@
--- CodeShare: row level security
+-- CodEX: row level security
 --
 -- The web app talks to Postgres with the service role, so these policies are
 -- defence in depth for anything that reaches Supabase directly from a browser.

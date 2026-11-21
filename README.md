@@ -1,4 +1,4 @@
-# CodeShare + AI Explainer
+# CodEX + AI Explainer
 
 A realtime collaborative code editor with an AI explainer, built for IBM Cloud.
 
@@ -107,7 +107,7 @@ anything that reaches Supabase directly with a user token.
 ## 3. Run locally
 
 ```bash
-npm run build -w @codeshare/shared   # the other workspaces import its dist
+npm run build -w @codex/shared   # the other workspaces import its dist
 npm run dev
 ```
 
@@ -168,6 +168,11 @@ Live endpoints for this deployment:
 - Realtime: `wss://codeshare-realtime.onrender.com/ws`
 - Health: https://codeshare-web-kappa.vercel.app/api/health
 
+> **Branding note:** the product is now **CodEX**. Deployed infrastructure
+> identifiers created earlier — the Vercel project, Render service, image names,
+> ICR namespace, COS bucket and Supabase project — deliberately keep their
+> original `codeshare-*` names so this live deployment keeps working.
+
 watsonx.ai and IBM COS remain part of the running app. A manual
 `.github/workflows/ibm-images.yml` can also build and push the Docker images to
 the free IBM Container Registry namespace without deploying them.
@@ -176,16 +181,16 @@ runbook for accounts that can create Code Engine projects.
 
 ## Scripts
 
-| Command                           | Purpose                                     |
-| --------------------------------- | ------------------------------------------- |
-| `npm run dev`                     | Shared build + web + realtime in watch mode |
-| `npm run build`                   | Build all four workspaces                   |
-| `npm run typecheck`               | TypeScript across every workspace           |
-| `npm test`                        | Unit tests (shared package)                 |
-| `npm run models:list`             | Print watsonx foundation model ids          |
-| `npm run format`                  | Format with Prettier                        |
-| `npm run format:check`            | Check formatting without writing            |
-| `npm run build -w @codeshare/web` | Production Next build                       |
+| Command                       | Purpose                                     |
+| ----------------------------- | ------------------------------------------- |
+| `npm run dev`                 | Shared build + web + realtime in watch mode |
+| `npm run build`               | Build all four workspaces                   |
+| `npm run typecheck`           | TypeScript across every workspace           |
+| `npm test`                    | Unit tests (shared package)                 |
+| `npm run models:list`         | Print watsonx foundation model ids          |
+| `npm run format`              | Format with Prettier                        |
+| `npm run format:check`        | Check formatting without writing            |
+| `npm run build -w @codex/web` | Production Next build                       |
 
 ## API surface
 

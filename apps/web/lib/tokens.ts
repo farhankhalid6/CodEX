@@ -1,4 +1,4 @@
-import { ROOM_TOKEN_TTL_SECONDS, signRoomToken, type RoomRole } from "@codeshare/shared";
+import { ROOM_TOKEN_TTL_SECONDS, signRoomToken, type RoomRole } from "@codex/shared";
 import { env } from "@/lib/env";
 
 export async function mintRoomToken(

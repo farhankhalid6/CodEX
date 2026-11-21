@@ -29,8 +29,8 @@ RUN npm ci --no-audit --no-fund
 COPY packages/shared packages/shared
 COPY apps/web apps/web
 
-RUN npm run build -w @codeshare/shared \
-  && npm run build -w @codeshare/web
+RUN npm run build -w @codex/shared \
+  && npm run build -w @codex/web
 
 FROM node:22-alpine AS runner
 WORKDIR /app

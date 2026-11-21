@@ -3,12 +3,12 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "CodeShare — realtime code sharing with an AI explainer",
-    template: "%s · CodeShare",
+    default: "CodEX — realtime code sharing with an AI explainer",
+    template: "%s · CodEX",
   },
   description:
     "Open a link, edit code together with live cursors, save versions, and ask an AI explainer about any selection. Built on IBM Cloud with Supabase and watsonx.ai.",
-  applicationName: "CodeShare",
+  applicationName: "CodEX",
 };
 
 export const viewport: Viewport = {

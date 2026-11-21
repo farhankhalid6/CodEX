@@ -1,4 +1,4 @@
--- CodeShare: service-role helpers for the realtime server
+-- CodEX: service-role helpers for the realtime server
 --
 -- bytea over PostgREST is awkward (it comes back as a hex literal), so state
 -- crosses the wire as base64 and is decoded inside Postgres.

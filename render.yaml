@@ -6,8 +6,8 @@ services:
     region: singapore
     branch: main
     # Render sets NODE_ENV=production; TypeScript build tools are devDependencies.
-    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run build -w @codeshare/shared && npm run build -w @codeshare/realtime
-    startCommand: npm run start -w @codeshare/realtime
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run build -w @codex/shared && npm run build -w @codex/realtime
+    startCommand: npm run start -w @codex/realtime
     healthCheckPath: /health
     envVars:
       - key: NODE_VERSION

@@ -1,4 +1,4 @@
-import { createRoomSchema } from "@codeshare/shared";
+import { createRoomSchema } from "@codex/shared";
 import { displayNameFor, getCurrentUser } from "@/lib/auth";
 import { fail, hashIp, clientIp, json, parseJson } from "@/lib/http";
 import { checkRoomCreateLimit } from "@/lib/rate-limit";

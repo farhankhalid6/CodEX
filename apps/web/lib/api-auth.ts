@@ -1,4 +1,4 @@
-import { verifyRoomToken, type RoomRole } from "@codeshare/shared";
+import { verifyRoomToken, type RoomRole } from "@codex/shared";
 import { getCurrentUser, getUserFromBearer } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { resolveAccess, type RoomRow } from "@/lib/rooms";

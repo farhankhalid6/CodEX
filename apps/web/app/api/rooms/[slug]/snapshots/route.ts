@@ -1,4 +1,4 @@
-import { snapshotSchema, SNAPSHOT_KEEP_PER_ROOM } from "@codeshare/shared";
+import { snapshotSchema, SNAPSHOT_KEEP_PER_ROOM } from "@codex/shared";
 import { authenticateRoomRequest } from "@/lib/api-auth";
 import { uploadSnapshotToCos } from "@/lib/cos";
 import { fail, json, parseJson } from "@/lib/http";

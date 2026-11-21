@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { FILE_EXTENSIONS, LANGUAGE_LABELS, isLanguage } from "@codeshare/shared";
+import { FILE_EXTENSIONS, LANGUAGE_LABELS, isLanguage } from "@codex/shared";
 import {
   IconCopy,
   IconEye,

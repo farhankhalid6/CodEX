@@ -1,4 +1,4 @@
--- CodeShare: base schema
+-- CodEX: base schema
 -- Run with `supabase db push` or paste into the SQL editor in order.
 
 create extension if not exists pgcrypto with schema extensions;

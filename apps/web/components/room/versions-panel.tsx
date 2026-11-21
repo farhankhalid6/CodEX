@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import * as Y from "yjs";
-import { Y_TEXT_KEY } from "@codeshare/shared";
+import { Y_TEXT_KEY } from "@codex/shared";
 import { IconHistory, IconPlus } from "@/components/icons";
 import { bytesToBase64 } from "@/lib/base64";
 

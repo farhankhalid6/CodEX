@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { verifyRoomToken, type RoomRole } from "@codeshare/shared";
+import { verifyRoomToken, type RoomRole } from "@codex/shared";
 import type { Config } from "./config.js";
 import { logger } from "./logger.js";
 

@@ -14,7 +14,7 @@ interface Props {
 }
 
 function defineThemes(monaco: MonacoModule): void {
-  monaco.editor.defineTheme("codeshare-dark", {
+  monaco.editor.defineTheme("codex-dark", {
     base: "vs-dark",
     inherit: true,
     rules: [
@@ -45,7 +45,7 @@ function defineThemes(monaco: MonacoModule): void {
     },
   });
 
-  monaco.editor.defineTheme("codeshare-light", {
+  monaco.editor.defineTheme("codex-light", {
     base: "vs",
     inherit: true,
     rules: [],
@@ -88,8 +88,8 @@ export function CodeEditor({ language, readOnly, onReady, onSelectionChange }: P
           value: "",
           language: "plaintext",
           theme: document.documentElement.classList.contains("light")
-            ? "codeshare-light"
-            : "codeshare-dark",
+            ? "codex-light"
+            : "codex-dark",
           automaticLayout: true,
           fontFamily: "JetBrains Mono, SFMono-Regular, Menlo, Consolas, monospace",
           fontLigatures: false,
@@ -160,7 +160,7 @@ export function CodeEditor({ language, readOnly, onReady, onSelectionChange }: P
       const monaco = monacoRef.current;
       if (!monaco) return;
       monaco.editor.setTheme(
-        document.documentElement.classList.contains("light") ? "codeshare-light" : "codeshare-dark",
+        document.documentElement.classList.contains("light") ? "codex-light" : "codex-dark",
       );
     });
 

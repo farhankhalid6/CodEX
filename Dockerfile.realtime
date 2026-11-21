@@ -16,8 +16,8 @@ RUN npm ci --no-audit --no-fund
 COPY packages/shared packages/shared
 COPY apps/realtime apps/realtime
 
-RUN npm run build -w @codeshare/shared \
-  && npm run build -w @codeshare/realtime \
+RUN npm run build -w @codex/shared \
+  && npm run build -w @codex/realtime \
   && npm prune --omit=dev
 
 FROM node:22-alpine AS runner

@@ -8,7 +8,7 @@ import {
   LANGUAGES,
   LANGUAGE_LABELS,
   type Language,
-} from "@codeshare/shared";
+} from "@codex/shared";
 import { IconArrowRight, IconLink } from "@/components/icons";
 import { getDisplayName, setDisplayName } from "@/lib/client-storage";
 

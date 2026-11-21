@@ -1,4 +1,4 @@
-import { forkRoomSchema } from "@codeshare/shared";
+import { forkRoomSchema } from "@codex/shared";
 import { authenticateRoomRequest } from "@/lib/api-auth";
 import { getCurrentUser } from "@/lib/auth";
 import { fail, json, parseJson } from "@/lib/http";

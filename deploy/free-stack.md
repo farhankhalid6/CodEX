@@ -80,7 +80,7 @@ below.
 
 1. In Vercel, **Add New → Project** and import the repository.
 2. Set **Root Directory** to `apps/web`. Vercel will find `apps/web/vercel.json`,
-   which installs the monorepo lockfile, builds `@codeshare/shared`, then builds
+   which installs the monorepo lockfile, builds `@codex/shared`, then builds
    Next.js.
 3. Use project name `codeshare-web` so the host is predictable. Add these
    environment variables:

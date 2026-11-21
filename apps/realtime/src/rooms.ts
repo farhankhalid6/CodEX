@@ -1,7 +1,7 @@
 import { WebSocket, type RawData } from "ws";
 import * as Y from "yjs";
 import { Awareness, removeAwarenessStates } from "y-protocols/awareness";
-import { Y_META_KEY, Y_TEXT_KEY, type RoomRole } from "@codeshare/shared";
+import { Y_META_KEY, Y_TEXT_KEY, type RoomRole } from "@codex/shared";
 import type { Config } from "./config.js";
 import type { Principal } from "./auth.js";
 import { logger } from "./logger.js";

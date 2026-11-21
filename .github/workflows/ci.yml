@@ -39,7 +39,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Build shared package
-        run: npm run build -w @codeshare/shared
+        run: npm run build -w @codex/shared
 
       - name: Typecheck
         run: npm run typecheck --workspaces --if-present
@@ -48,10 +48,10 @@ jobs:
         run: npm test --workspaces --if-present
 
       - name: Build realtime server
-        run: npm run build -w @codeshare/realtime
+        run: npm run build -w @codex/realtime
 
       - name: Build cleanup job
-        run: npm run build -w @codeshare/cleanup
+        run: npm run build -w @codex/cleanup
 
       - name: Build web app
-        run: npm run build -w @codeshare/web
+        run: npm run build -w @codex/web

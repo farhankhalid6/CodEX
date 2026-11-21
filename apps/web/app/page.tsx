@@ -116,7 +116,7 @@ export default async function HomePage() {
       </main>
 
       <footer className="mx-auto flex w-full max-w-6xl flex-col gap-2 border-t border-line px-5 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
-        <p>CodeShare · a student-scale realtime editor</p>
+        <p>CodEX · a student-scale realtime editor</p>
         <p>Anonymous rooms are deleted by the cleanup job after they expire.</p>
       </footer>
     </div>

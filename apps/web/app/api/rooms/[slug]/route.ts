@@ -1,4 +1,4 @@
-import { updateRoomSchema } from "@codeshare/shared";
+import { updateRoomSchema } from "@codex/shared";
 import { getCurrentUser } from "@/lib/auth";
 import { fail, json, parseJson } from "@/lib/http";
 import { getRoomBySlug } from "@/lib/room-queries";

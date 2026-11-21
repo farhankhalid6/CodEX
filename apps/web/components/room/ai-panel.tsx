@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AI_ACTION_HINTS, AI_ACTION_LABELS, AI_ACTIONS, type AiAction } from "@codeshare/shared";
+import { AI_ACTION_HINTS, AI_ACTION_LABELS, AI_ACTIONS, type AiAction } from "@codex/shared";
 import { IconCopy, IconSparkles, IconStop } from "@/components/icons";
 import { MarkdownLite } from "./markdown-lite";
 

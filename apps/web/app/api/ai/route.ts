@@ -1,4 +1,4 @@
-import { aiRequestSchema } from "@codeshare/shared";
+import { aiRequestSchema } from "@codex/shared";
 import { authenticateRoomRequest } from "@/lib/api-auth";
 import { buildPromptMessages } from "@/lib/ai-prompt";
 import { aiConfigured, aiLimits, envOr } from "@/lib/env";

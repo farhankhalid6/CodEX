@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   experimental: {
-    optimizePackageImports: ["@codeshare/shared"],
+    optimizePackageImports: ["@codex/shared"],
   },
   turbopack: {
     resolveAlias: {

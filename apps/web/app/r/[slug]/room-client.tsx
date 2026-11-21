@@ -22,7 +22,7 @@ import {
   slugify,
   type Language,
   type RoomRole,
-} from "@codeshare/shared";
+} from "@codex/shared";
 import { CodeEditor } from "@/components/editor/code-editor";
 import { IconCode, IconDownload, IconEye, IconLink, IconPencil } from "@/components/icons";
 import { Presence, type Peer } from "@/components/room/presence";
@@ -163,7 +163,7 @@ export function RoomClient({
   }, []);
 
   useEffect(() => {
-    document.title = `${title} · CodeShare`;
+    document.title = `${title} · CodEX`;
   }, [title]);
 
   /*
@@ -532,7 +532,7 @@ export function RoomClient({
   return (
     <div className="flex h-dvh flex-col bg-bg">
       <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-2.5 py-2 sm:gap-3 sm:px-4">
-        <Link href="/" className="icon-btn" title="CodeShare home" aria-label="CodeShare home">
+        <Link href="/" className="icon-btn" title="CodEX home" aria-label="CodEX home">
           <IconCode width={17} height={17} />
         </Link>
 

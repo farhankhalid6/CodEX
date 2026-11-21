@@ -1,5 +1,5 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import type { RoomRole } from "@codeshare/shared";
+import type { RoomRole } from "@codex/shared";
 
 const ID_ALPHABET = "abcdefghijkmnopqrstuvwxyz23456789";
 

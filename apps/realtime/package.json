@@ -1,5 +1,5 @@
 {
-  "name": "@codeshare/realtime",
+  "name": "@codex/realtime",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -11,7 +11,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@codeshare/shared": "*",
+    "@codex/shared": "*",
     "@supabase/supabase-js": "^2.119.2",
     "dotenv": "^16.4.7",
     "jose": "^6.2.18",
