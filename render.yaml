@@ -5,7 +5,8 @@ services:
     plan: free
     region: singapore
     branch: main
-    buildCommand: npm ci --no-audit --no-fund && npm run build -w @codeshare/shared && npm run build -w @codeshare/realtime
+    # Render sets NODE_ENV=production; TypeScript build tools are devDependencies.
+    buildCommand: npm ci --include=dev --no-audit --no-fund && npm run build -w @codeshare/shared && npm run build -w @codeshare/realtime
     startCommand: npm run start -w @codeshare/realtime
     healthCheckPath: /health
     envVars:
