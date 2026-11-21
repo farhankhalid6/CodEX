@@ -22,6 +22,24 @@
   --warning: #ffd60a;
   --editor-bg: #0b0b0f;
   --editor-line: #16161d;
+
+  /* Landing-page studio palette (dark is the default). */
+  --studio-bg: #11131b;
+  --studio-surface-lowest: #0c0e16;
+  --studio-surface-low: #1a1b23;
+  --studio-surface: #1e1f27;
+  --studio-surface-high: #282932;
+  --studio-fg: #e2e1ed;
+  --studio-muted: #c4c5d7;
+  --studio-outline: #8e90a0;
+  --studio-outline-variant: #434655;
+  --studio-primary: #b7c4ff;
+  --studio-primary-button: #b7c4ff;
+  --studio-on-primary-button: #002682;
+  --studio-primary-hover: #a4b2f1;
+  --studio-primary-container: #35437b;
+  --studio-on-primary-container: #a4b2f1;
+  --studio-success: #5ee08a;
 }
 
 .light {
@@ -40,6 +58,24 @@
   --warning: #a67c00;
   --editor-bg: #ffffff;
   --editor-line: #f2f2f6;
+
+  /* Landing-page studio palette in light mode. */
+  --studio-bg: #faf8ff;
+  --studio-surface-lowest: #ffffff;
+  --studio-surface-low: #f3f2fe;
+  --studio-surface: #ededf9;
+  --studio-surface-high: #e8e7f3;
+  --studio-fg: #1a1b23;
+  --studio-muted: #434655;
+  --studio-outline: #747686;
+  --studio-outline-variant: #c4c5d7;
+  --studio-primary: #0037b0;
+  --studio-primary-button: #0037b0;
+  --studio-on-primary-button: #ffffff;
+  --studio-primary-hover: #1d4ed8;
+  --studio-primary-container: #1d4ed8;
+  --studio-on-primary-container: #cad3ff;
+  --studio-success: #15803d;
 }
 
 @theme inline {
@@ -56,6 +92,27 @@
   --color-success: var(--success);
   --color-danger: var(--danger);
   --color-warning: var(--warning);
+
+  --color-studio-bg: var(--studio-bg);
+  --color-studio-surface-lowest: var(--studio-surface-lowest);
+  --color-studio-surface-low: var(--studio-surface-low);
+  --color-studio-surface: var(--studio-surface);
+  --color-studio-surface-high: var(--studio-surface-high);
+  --color-studio-fg: var(--studio-fg);
+  --color-studio-muted: var(--studio-muted);
+  --color-studio-outline: var(--studio-outline);
+  --color-studio-outline-variant: var(--studio-outline-variant);
+  --color-studio-primary: var(--studio-primary);
+  --color-studio-primary-button: var(--studio-primary-button);
+  --color-studio-on-primary-button: var(--studio-on-primary-button);
+  --color-studio-primary-hover: var(--studio-primary-hover);
+  --color-studio-primary-container: var(--studio-primary-container);
+  --color-studio-on-primary-container: var(--studio-on-primary-container);
+  --color-studio-success: var(--studio-success);
+
+  --font-display: "Alata", "Segoe UI", sans-serif;
+  --font-studio-body: "Instrument Sans", var(--font-sans);
+  --font-studio-mono: "Spline Sans Mono", var(--font-mono);
 
   --font-sans:
     ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial,
@@ -192,6 +249,36 @@
   }
   .link:hover {
     text-decoration: underline;
+  }
+
+  .home-studio {
+    background: var(--studio-bg);
+    color: var(--studio-fg);
+    font-family: var(--font-studio-body);
+  }
+
+  .studio-grid-bg {
+    background-image: radial-gradient(
+      color-mix(in srgb, var(--studio-outline) 20%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 24px 24px;
+  }
+
+  .studio-input {
+    @apply w-full rounded-lg border px-3.5 py-2.5 text-sm outline-none transition-colors;
+    border-color: var(--studio-outline-variant);
+    background: var(--studio-surface-lowest);
+    color: var(--studio-fg);
+  }
+
+  .studio-input::placeholder {
+    color: var(--studio-outline);
+  }
+
+  .studio-input:focus {
+    border-color: var(--studio-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--studio-primary) 18%, transparent);
   }
 }
 

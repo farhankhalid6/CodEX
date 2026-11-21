@@ -250,3 +250,70 @@ export function IconChevronDown(props: IconProps) {
     </Svg>
   );
 }
+
+export function IconBolt(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <polygon points="13 2 3 14 11 14 10 22 21 9 13 9 13 2" />
+    </Svg>
+  );
+}
+
+export function IconTerminal(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="2.5" y="4" width="19" height="16" rx="2" />
+      <polyline points="6.5 9 10 12 6.5 15" />
+      <line x1="12" y1="15" x2="17" y2="15" />
+    </Svg>
+  );
+}
+
+export function IconFileCode(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <polyline points="10 13 8 15 10 17" />
+      <polyline points="14 13 16 15 14 17" />
+    </Svg>
+  );
+}
+
+export function IconLogIn(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M10 17l5-5-5-5" />
+      <line x1="15" y1="12" x2="3" y2="12" />
+      <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+    </Svg>
+  );
+}
+
+export function IconPlusBox(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <rect x="3" y="3" width="18" height="18" rx="3" />
+      <line x1="12" y1="8" x2="12" y2="16" />
+      <line x1="8" y1="12" x2="16" y2="12" />
+    </Svg>
+  );
+}
+
+export function IconClock(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <polyline points="12 7 12 12 16 14" />
+    </Svg>
+  );
+}
+
+export function IconCheckCircle(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <path d="M22 11.1V12a10 10 0 1 1-5.9-9.1" />
+      <polyline points="22 4 12 14.01 9 11.01" />
+    </Svg>
+  );
+}
