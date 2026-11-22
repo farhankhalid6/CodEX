@@ -18,7 +18,7 @@ interface Props {
  * gives the same line numbers, syntax colours and horizontal scrolling as the
  * main editor without ever writing back to the shared document.
  */
-export function CodeBlockView({ code, language, maxHeight = 420, minHeight = 54 }: Props) {
+export function CodeBlockView({ code, language, maxHeight = 640, minHeight = 54 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Editor | null>(null);
   const codeRef = useRef(code);
@@ -63,10 +63,11 @@ export function CodeBlockView({ code, language, maxHeight = 420, minHeight = 54 
         smoothScrolling: false,
         automaticLayout: true,
         scrollbar: {
-          vertical: "hidden",
+          vertical: "auto",
           horizontal: "auto",
           alwaysConsumeMouseWheel: false,
           horizontalScrollbarSize: 8,
+          verticalScrollbarSize: 8,
           useShadows: false,
         },
       });

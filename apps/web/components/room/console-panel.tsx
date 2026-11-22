@@ -45,7 +45,7 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
   const run = useCallback(async () => {
     if (!token || running || !runnable) return;
 
-    const code = source === "selection" ? selection : getCode();
+    const code = source === "selection" && hasSelection ? selection : getCode();
     if (!code.trim()) {
       setError("There is nothing to run yet");
       return;
@@ -78,7 +78,18 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
     } finally {
       setRunning(false);
     }
-  }, [getCode, language, roomSlug, runnable, running, selection, source, stdin, token]);
+  }, [
+    getCode,
+    hasSelection,
+    language,
+    roomSlug,
+    runnable,
+    running,
+    selection,
+    source,
+    stdin,
+    token,
+  ]);
 
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
     if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
@@ -237,7 +248,7 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
       ) : null}
 
       <p className="mt-auto border-t border-line pt-3 text-[10.5px] leading-relaxed text-muted">
-        Code runs in a disposable sandbox on Piston. Nothing is installed in this room, and the
+        Code runs in a disposable sandbox on wandbox.org. Nothing is installed in this room, and the
         output is only shown to you.
       </p>
     </div>
