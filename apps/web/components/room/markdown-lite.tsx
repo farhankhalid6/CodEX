@@ -2,146 +2,49 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { IconCheck, IconCopy } from "@/components/icons";
+import { CodeBlockView } from "@/components/editor/code-block-view";
 import { formatCode } from "@/lib/format-code";
+import { parseMarkdown } from "@/lib/markdown-parse";
 
-type Block =
-  | { kind: "paragraph"; text: string }
-  | { kind: "heading"; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
-  | { kind: "code"; language: string; code: string };
+const MONACO_LANGUAGES: Record<string, string> = {
+  js: "javascript",
+  jsx: "javascript",
+  ts: "typescript",
+  tsx: "typescript",
+  py: "python",
+  "c++": "cpp",
+  cs: "csharp",
+  "c#": "csharp",
+  sh: "shell",
+  bash: "shell",
+  zsh: "shell",
+  yml: "yaml",
+  md: "markdown",
+  rs: "rust",
+  kt: "kotlin",
+  rb: "ruby",
+  htm: "html",
+  text: "plaintext",
+  txt: "plaintext",
+};
 
-function parse(markdown: string): Block[] {
-  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
-  const blocks: Block[] = [];
-  let paragraph: string[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
-  let code: { language: string; lines: string[] } | null = null;
-
-  const flushParagraph = () => {
-    if (paragraph.length > 0) {
-      blocks.push({ kind: "paragraph", text: paragraph.join(" ") });
-      paragraph = [];
-    }
-  };
-
-  const flushList = () => {
-    if (list && list.items.length > 0) {
-      blocks.push({ kind: "list", ordered: list.ordered, items: list.items });
-    }
-    list = null;
-  };
-
-  const flushCode = () => {
-    if (code) {
-      blocks.push({
-        kind: "code",
-        language: code.language,
-        code: dedent(code.lines.join("\n")),
-      });
-      code = null;
-    }
-  };
-
-  for (const line of lines) {
-    if (code) {
-      if (/^\s*(```|~~~)/.test(line)) {
-        flushCode();
-      } else {
-        // Keep every byte of leading whitespace: indentation is the point.
-        code.lines.push(line);
-      }
-      continue;
-    }
-
-    const fence = /^\s*(```|~~~)\s*([\w+-]*)/.exec(line);
-    if (fence) {
-      flushParagraph();
-      flushList();
-      code = { language: fence[2] ?? "", lines: [] };
-      continue;
-    }
-
-    // Some models emit indented code instead of fenced blocks. Treat a run of
-    // lines indented by four spaces as code rather than flattening it.
-    if (/^( {4}|\t)\S/.test(line)) {
-      flushParagraph();
-      flushList();
-      code = { language: "", lines: [line.replace(/^( {4}|\t)/, "")] };
-      continue;
-    }
-
-    if (!line.trim()) {
-      flushCode();
-      flushParagraph();
-      flushList();
-      continue;
-    }
-
-    const heading = /^\s*#{1,4}\s+(.*)$/.exec(line);
-    if (heading) {
-      flushCode();
-      flushParagraph();
-      flushList();
-      blocks.push({ kind: "heading", text: heading[1] ?? "" });
-      continue;
-    }
-
-    const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
-    const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
-
-    if (bullet || ordered) {
-      flushCode();
-      flushParagraph();
-      const isOrdered = Boolean(ordered);
-      if (!list || list.ordered !== isOrdered) {
-        flushList();
-        list = { ordered: isOrdered, items: [] };
-      }
-      list.items.push((bullet?.[1] ?? ordered?.[1] ?? "").trim());
-      continue;
-    }
-
-    flushCode();
-    flushList();
-    paragraph.push(line.trim());
-  }
-
-  flushCode();
-  flushParagraph();
-  flushList();
-
-  return blocks;
-}
-
-function dedent(value: string): string {
-  const lines = value.split("\n");
-  while (lines.length > 0 && lines[0]?.trim() === "") lines.shift();
-  while (lines.length > 0 && lines[lines.length - 1]?.trim() === "") lines.pop();
-
-  const indents = lines
-    .filter((line) => line.trim())
-    .map((line) => /^ */.exec(line)?.[0].length ?? 0);
-  const common = indents.length > 0 ? Math.min(...indents) : 0;
-
-  return lines.map((line) => line.slice(common)).join("\n");
+function monacoLanguage(language: string): string {
+  const value = language.trim().toLowerCase();
+  return MONACO_LANGUAGES[value] ?? (value || "plaintext");
 }
 
 function inline(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  const pattern =
+    /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*|_[^_\n]+_|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = pattern.exec(text)) !== null) {
     if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
     const token = match[0];
-    if (token.startsWith("**")) {
-      nodes.push(
-        <strong key={`${match.index}-b`} className="font-semibold text-fg">
-          {token.slice(2, -2)}
-        </strong>,
-      );
-    } else {
+
+    if (token.startsWith("`")) {
       nodes.push(
         <code
           key={`${match.index}-c`}
@@ -150,7 +53,37 @@ function inline(text: string): ReactNode[] {
           {token.slice(1, -1)}
         </code>,
       );
+    } else if (token.startsWith("**") || token.startsWith("__")) {
+      nodes.push(
+        <strong key={`${match.index}-b`} className="font-semibold text-fg">
+          {token.slice(2, -2)}
+        </strong>,
+      );
+    } else if (token.startsWith("[")) {
+      const link = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(token);
+      if (link) {
+        nodes.push(
+          <a
+            key={`${match.index}-a`}
+            href={link[2]}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-accent underline underline-offset-2"
+          >
+            {link[1]}
+          </a>,
+        );
+      } else {
+        nodes.push(token);
+      }
+    } else {
+      nodes.push(
+        <em key={`${match.index}-i`} className="italic">
+          {token.slice(1, -1)}
+        </em>,
+      );
     }
+
     lastIndex = match.index + token.length;
   }
 
@@ -158,24 +91,29 @@ function inline(text: string): ReactNode[] {
   return nodes;
 }
 
+function withLineBreaks(text: string): ReactNode[] {
+  const parts = text.split(/<br\s*\/?>/i);
+  const nodes: ReactNode[] = [];
+
+  parts.forEach((part, index) => {
+    if (index > 0) nodes.push(<br key={`br-${index}`} />);
+    nodes.push(...inline(part));
+  });
+
+  return nodes;
+}
+
 function CodeBlock({ code, language }: { code: string; language: string }) {
-  const [text, setText] = useState(code);
-  const [formatted, setFormatted] = useState(false);
+  const [showFormatted, setShowFormatted] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  function toggleFormat() {
-    if (formatted) {
-      setText(code);
-      setFormatted(false);
-      return;
-    }
-    setText(formatCode(code, language));
-    setFormatted(true);
-  }
+  const formatted = useMemo(() => formatCode(code, language), [code, language]);
+  const canFormat = formatted !== code;
+  const display = showFormatted ? formatted : code;
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(text);
+      await navigator.clipboard.writeText(display);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -192,11 +130,12 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={toggleFormat}
-            className="rounded-md px-2 py-1 text-[11px] text-muted transition hover:bg-panel hover:text-fg"
-            title={formatted ? "Show original" : "Pretty print this block"}
+            onClick={() => setShowFormatted((value) => !value)}
+            disabled={!canFormat}
+            className="rounded-md px-2 py-1 text-[11px] text-muted transition hover:bg-panel hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+            title={showFormatted ? "Show original" : "Pretty print this block"}
           >
-            {formatted ? "Original" : "Format"}
+            {showFormatted ? "Original" : "Format"}
           </button>
           <button
             type="button"
@@ -209,22 +148,27 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
           </button>
         </div>
       </div>
-      <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed whitespace-pre">
-        <code>{text}</code>
-      </pre>
+      <CodeBlockView code={display} language={monacoLanguage(language)} />
     </div>
   );
 }
 
+const HEADING_CLASS: Record<number, string> = {
+  1: "text-base font-semibold text-fg",
+  2: "text-[15px] font-semibold text-fg",
+  3: "text-sm font-semibold text-fg",
+  4: "text-[13px] font-semibold text-fg",
+};
+
 export function MarkdownLite({ text }: { text: string }) {
-  const blocks = useMemo(() => parse(text), [text]);
+  const blocks = useMemo(() => parseMarkdown(text), [text]);
 
   return (
     <div className="space-y-3 text-[13.5px] leading-relaxed text-fg/90">
       {blocks.map((block, index) => {
         if (block.kind === "heading") {
           return (
-            <h3 key={index} className="pt-1 text-sm font-semibold text-fg">
+            <h3 key={index} className={`pt-1 ${HEADING_CLASS[block.level] ?? HEADING_CLASS[3]}`}>
               {inline(block.text)}
             </h3>
           );
@@ -239,7 +183,7 @@ export function MarkdownLite({ text }: { text: string }) {
             >
               {block.items.map((item, itemIndex) => (
                 <li key={itemIndex} className="marker:text-muted">
-                  {inline(item)}
+                  {withLineBreaks(item)}
                 </li>
               ))}
             </Tag>
@@ -247,16 +191,59 @@ export function MarkdownLite({ text }: { text: string }) {
         }
 
         if (block.kind === "code") {
+          return <CodeBlock key={index} code={block.code} language={block.language} />;
+        }
+
+        if (block.kind === "table") {
           return (
-            <CodeBlock
-              key={`${index}-${block.code.length}`}
-              code={block.code}
-              language={block.language}
-            />
+            <div key={index} className="overflow-x-auto rounded-lg border border-line">
+              <table className="w-full border-collapse text-left text-[12.5px]">
+                <thead className="bg-panel2/70 text-[11px] uppercase tracking-wide text-muted">
+                  <tr>
+                    {block.header.map((cell, cellIndex) => (
+                      <th
+                        key={cellIndex}
+                        className="border-b border-line px-2.5 py-1.5 font-medium"
+                        style={{ textAlign: block.align[cellIndex] ?? "left" }}
+                      >
+                        {inline(cell)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rowIndex) => (
+                    <tr key={rowIndex} className="border-b border-line/60 last:border-0">
+                      {block.header.map((_, cellIndex) => (
+                        <td
+                          key={cellIndex}
+                          className="px-2.5 py-1.5 align-top"
+                          style={{ textAlign: block.align[cellIndex] ?? "left" }}
+                        >
+                          {withLineBreaks(row[cellIndex] ?? "")}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           );
         }
 
-        return <p key={index}>{inline(block.text)}</p>;
+        if (block.kind === "quote") {
+          return (
+            <blockquote key={index} className="border-l-2 border-line pl-3 text-muted italic">
+              {withLineBreaks(block.text)}
+            </blockquote>
+          );
+        }
+
+        if (block.kind === "rule") {
+          return <hr key={index} className="border-line" />;
+        }
+
+        return <p key={index}>{withLineBreaks(block.text)}</p>;
       })}
     </div>
   );

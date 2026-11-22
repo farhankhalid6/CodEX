@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type * as Monaco from "monaco-editor";
+import { activeTheme, loadMonaco } from "./monaco-setup";
 
-type MonacoModule = typeof import("monaco-editor");
 type Editor = Monaco.editor.IStandaloneCodeEditor;
 
 interface Props {
@@ -13,57 +13,10 @@ interface Props {
   onSelectionChange: (text: string) => void;
 }
 
-function defineThemes(monaco: MonacoModule): void {
-  monaco.editor.defineTheme("codex-dark", {
-    base: "vs-dark",
-    inherit: true,
-    rules: [
-      { token: "comment", foreground: "6f7280", fontStyle: "italic" },
-      { token: "keyword", foreground: "7ab8ff" },
-      { token: "string", foreground: "8fd694" },
-      { token: "number", foreground: "ffc46b" },
-    ],
-    colors: {
-      "editor.background": "#0b0b0f",
-      "editor.foreground": "#e8e8ee",
-      "editorLineNumber.foreground": "#4a4a55",
-      "editorLineNumber.activeForeground": "#9a9aa4",
-      "editor.lineHighlightBackground": "#14141b",
-      "editor.selectionBackground": "#264f78",
-      "editor.inactiveSelectionBackground": "#1d3550",
-      "editorCursor.foreground": "#6ea8fe",
-      "editorIndentGuide.background1": "#1c1c24",
-      "editorWidget.background": "#14141a",
-      "editorWidget.border": "#2a2a34",
-      "editorSuggestWidget.background": "#14141a",
-      "editorSuggestWidget.border": "#2a2a34",
-      "editorHoverWidget.background": "#14141a",
-      "editorHoverWidget.border": "#2a2a34",
-      "scrollbarSlider.background": "#ffffff14",
-      "scrollbarSlider.hoverBackground": "#ffffff24",
-      "minimap.background": "#0b0b0f",
-    },
-  });
-
-  monaco.editor.defineTheme("codex-light", {
-    base: "vs",
-    inherit: true,
-    rules: [],
-    colors: {
-      "editor.background": "#ffffff",
-      "editor.lineHighlightBackground": "#f5f5f9",
-      "editorLineNumber.foreground": "#a0a0aa",
-      "editorCursor.foreground": "#0066d6",
-      "editorWidget.background": "#ffffff",
-      "editorWidget.border": "#e2e2ea",
-    },
-  });
-}
-
 export function CodeEditor({ language, readOnly, onReady, onSelectionChange }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Editor | null>(null);
-  const monacoRef = useRef<MonacoModule | null>(null);
+  const monacoRef = useRef<typeof import("monaco-editor") | null>(null);
   const readyRef = useRef(onReady);
   const selectionRef = useRef(onSelectionChange);
   const [loading, setLoading] = useState(true);
@@ -77,19 +30,14 @@ export function CodeEditor({ language, readOnly, onReady, onSelectionChange }: P
 
     (async () => {
       try {
-        const monaco = await import("monaco-editor");
-        const { configureMonacoEnvironment } = await import("./monaco-env");
-        configureMonacoEnvironment();
-        defineThemes(monaco);
+        const monaco = await loadMonaco();
 
         if (disposed || !containerRef.current) return;
 
         const editor = monaco.editor.create(containerRef.current, {
           value: "",
           language: "plaintext",
-          theme: document.documentElement.classList.contains("light")
-            ? "codex-light"
-            : "codex-dark",
+          theme: activeTheme(),
           automaticLayout: true,
           fontFamily: "JetBrains Mono, SFMono-Regular, Menlo, Consolas, monospace",
           fontLigatures: false,
@@ -159,9 +107,7 @@ export function CodeEditor({ language, readOnly, onReady, onSelectionChange }: P
     const observer = new MutationObserver(() => {
       const monaco = monacoRef.current;
       if (!monaco) return;
-      monaco.editor.setTheme(
-        document.documentElement.classList.contains("light") ? "codex-light" : "codex-dark",
-      );
+      monaco.editor.setTheme(activeTheme());
     });
 
     observer.observe(document.documentElement, {

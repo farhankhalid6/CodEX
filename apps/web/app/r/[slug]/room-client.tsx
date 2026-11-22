@@ -32,11 +32,13 @@ import {
   IconFormat,
   IconPencil,
   IconShare,
+  IconTerminal,
 } from "@/components/icons";
 import { Presence, type Peer } from "@/components/room/presence";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { AiPanel } from "@/components/room/ai-panel";
 import { ChatPanel } from "@/components/room/chat-panel";
+import { ConsolePanel } from "@/components/room/console-panel";
 import { ShareDialog } from "@/components/room/share-dialog";
 import { VersionsPanel } from "@/components/room/versions-panel";
 import { getClientId, getDisplayName, setDisplayName } from "@/lib/client-storage";
@@ -44,7 +46,7 @@ import { formatCode } from "@/lib/format-code";
 
 type Editor = MonacoEditor.IStandaloneCodeEditor;
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
-type SidePanel = "ai" | "chat" | "versions";
+type SidePanel = "ai" | "chat" | "console" | "versions";
 
 const AUTO_LANGUAGE_ORIGIN = "auto-language";
 const INIT_LANGUAGE_ORIGIN = "init-language";
@@ -434,6 +436,8 @@ export function RoomClient({
     editor.focus();
   }, [editor]);
 
+  const getCode = useCallback(() => doc?.getText(Y_TEXT_KEY).toString() ?? "", [doc]);
+
   const changeLanguage = (value: string) => {
     if (!isLanguage(value)) return;
     languageLockedRef.current = true;
@@ -690,7 +694,6 @@ export function RoomClient({
               onClick={() => setPanel("ai")}
             >
               AI
-              <span className="hidden sm:inline">explainer</span>
             </button>
             <button
               type="button"
@@ -700,6 +703,15 @@ export function RoomClient({
             >
               <IconChat width={14} height={14} />
               Chat
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost flex-1 gap-1.5 px-2 data-[active=true]:bg-panel2 data-[active=true]:text-fg"
+              data-active={panel === "console"}
+              onClick={() => setPanel("console")}
+            >
+              <IconTerminal width={14} height={14} />
+              Run
             </button>
             <button
               type="button"
@@ -727,6 +739,14 @@ export function RoomClient({
                 status={status}
                 signedIn={signedIn}
                 name={userName}
+              />
+            ) : panel === "console" ? (
+              <ConsolePanel
+                roomSlug={slug}
+                language={language}
+                selection={selection}
+                token={token}
+                getCode={getCode}
               />
             ) : (
               <VersionsPanel

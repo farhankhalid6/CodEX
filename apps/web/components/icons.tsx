@@ -269,6 +269,14 @@ export function IconTerminal(props: IconProps) {
   );
 }
 
+export function IconPlay(props: IconProps) {
+  return (
+    <Svg {...props}>
+      <polygon points="6 3.5 20 12 6 20.5 6 3.5" />
+    </Svg>
+  );
+}
+
 export function IconFileCode(props: IconProps) {
   return (
     <Svg {...props}>
