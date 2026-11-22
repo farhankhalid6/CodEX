@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { prepareSource, runtimeFor, stripPublicTopLevelType } from "./run-code";
+import { RUNNER_LANGUAGES, publicRunnerLanguages, runnerLanguageFor } from "./runtime-catalog";
+import { PACKAGE_GROUPS, planPackages, publicPackageCatalog } from "./runtime-packages";
 
 describe("stripPublicTopLevelType", () => {
   it("drops public from a top-level class so prog.java compiles", () => {
@@ -51,10 +53,179 @@ describe("prepareSource", () => {
 });
 
 describe("runtimeFor", () => {
-  it("resolves aliases and rejects unknown languages", () => {
-    expect(runtimeFor("java")?.id).toBe("openjdk-jdk-21+35");
-    expect(runtimeFor("C++")?.id).toBe("gcc-13.2.0");
-    expect(runtimeFor("kt")).toBeNull();
-    expect(runtimeFor("kotlin")).toBeNull();
+  it("resolves aliases from the catalog and rejects unknown languages", () => {
+    expect(runtimeFor("java")?.pistonLanguage).toBe("java");
+    expect(runtimeFor("C++")?.pistonLanguage).toBe("c++");
+    expect(runtimeFor("kt")?.pistonLanguage).toBe("kotlin");
+    expect(runtimeFor("sqlite")?.pistonLanguage).toBe("sqlite3");
+    expect(runtimeFor("not-a-language")).toBeNull();
+  });
+
+  it("keeps the legacy version field for callers", () => {
+    expect(runtimeFor("python")?.version).toBe("*");
+  });
+});
+
+describe("RUNNER_LANGUAGES", () => {
+  it("curates at least 40 resolvable languages with stable ids", () => {
+    expect(RUNNER_LANGUAGES.length).toBeGreaterThanOrEqual(40);
+
+    const ids = RUNNER_LANGUAGES.map((entry) => entry.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    for (const entry of RUNNER_LANGUAGES) {
+      expect(entry.label.length).toBeGreaterThan(0);
+      expect(entry.pistonLanguage.length).toBeGreaterThan(0);
+      expect(entry.extension).toMatch(/^[a-z0-9+#]+$/);
+    }
+  });
+
+  it("includes the requested mainstream and niche runtimes", () => {
+    for (const id of [
+      "javascript",
+      "typescript",
+      "python",
+      "java",
+      "c",
+      "cpp",
+      "csharp",
+      "go",
+      "rust",
+      "php",
+      "ruby",
+      "swift",
+      "kotlin",
+      "scala",
+      "groovy",
+      "bash",
+      "powershell",
+      "perl",
+      "lua",
+      "r",
+      "dart",
+      "elixir",
+      "erlang",
+      "haskell",
+      "ocaml",
+      "fsharp",
+      "clojure",
+      "nim",
+      "crystal",
+      "zig",
+      "d",
+      "fortran",
+      "pascal",
+      "cobol",
+      "sql",
+      "julia",
+      "scheme",
+      "common-lisp",
+      "awk",
+      "assembly",
+    ]) {
+      expect(runnerLanguageFor(id), id).not.toBeNull();
+    }
+  });
+
+  it("records optional compile flags and package groups", () => {
+    expect(runnerLanguageFor("cpp")?.compileFlag).toBe("-std=c++17");
+    expect(runnerLanguageFor("python")?.packageGroupIds).toContain("pip");
+    expect(runnerLanguageFor("rust")?.packageGroupIds).toContain("crates");
+  });
+
+  it("marks public catalog entries as unknown when the runner list is unavailable", () => {
+    const entries = publicRunnerLanguages(null);
+    expect(entries).toHaveLength(RUNNER_LANGUAGES.length);
+    expect(entries[0]?.available).toBeNull();
+    expect(entries[0]?.version).toBeNull();
+  });
+
+  it("matches Piston runtimes by name, alias and preferred runtime", () => {
+    const entries = publicRunnerLanguages([
+      {
+        language: "javascript",
+        version: "1.32.3",
+        aliases: [],
+        runtime: "deno",
+      },
+      {
+        language: "javascript",
+        version: "18.15.0",
+        aliases: ["js"],
+        runtime: "node",
+      },
+      {
+        language: "pascal",
+        version: "3.2.2",
+        aliases: ["freepascal"],
+      },
+    ]);
+
+    expect(entries.find((entry) => entry.id === "javascript")?.version).toBe("18.15.0");
+    expect(entries.find((entry) => entry.id === "pascal")?.available).toBe(true);
+    expect(entries.find((entry) => entry.id === "zig")?.available).toBe(false);
+  });
+});
+
+describe("package catalog", () => {
+  it("groups real packages by ecosystem", () => {
+    const ids = PACKAGE_GROUPS.map((group) => group.id);
+    expect(new Set(ids).size).toBe(ids.length);
+
+    const npm = PACKAGE_GROUPS.find((group) => group.id === "npm");
+    const pip = PACKAGE_GROUPS.find((group) => group.id === "pip");
+    const maven = PACKAGE_GROUPS.find((group) => group.id === "maven");
+    const crates = PACKAGE_GROUPS.find((group) => group.id === "crates");
+
+    expect(npm?.packages.map((pkg) => pkg.id)).toContain("npm:lodash");
+    expect(npm?.packages.map((pkg) => pkg.id)).toContain("npm:axios");
+    expect(npm?.packages.map((pkg) => pkg.id)).toContain("npm:dayjs");
+    expect(pip?.packages.map((pkg) => pkg.id)).toContain("pip:numpy");
+    expect(pip?.packages.map((pkg) => pkg.id)).toContain("pip:pandas");
+    expect(maven?.packages.map((pkg) => pkg.id)).toContain("maven:com.google.code.gson:gson");
+    expect(crates?.packages.map((pkg) => pkg.id)).toContain("crate:tokio");
+  });
+
+  it("accepts allowlisted packages for the selected language", () => {
+    const plan = planPackages("javascript", ["npm:lodash", "npm:dayjs"]);
+    expect(plan.ok).toBe(true);
+    expect(plan.packages).toEqual(["npm:lodash", "npm:dayjs"]);
+    expect(plan.files[0]?.name).toBe("package.json");
+    expect(plan.files[0]?.content).toContain('"lodash": "4.17.21"');
+    expect(plan.note).toContain("CodEX backend allowlist");
+  });
+
+  it("prepares manifests for other ecosystems", () => {
+    expect(planPackages("python", ["pip:requests"]).files[0]?.name).toBe("requirements.txt");
+    expect(planPackages("java", ["maven:junit:junit"]).files[0]?.name).toBe("pom.xml");
+    expect(planPackages("go", ["go:github.com/gin-gonic/gin"]).files[0]?.name).toBe("go.mod");
+  });
+
+  it("rejects packages outside the selected language allowlist", () => {
+    const rejected = planPackages("javascript", ["pip:requests"]);
+    expect(rejected.ok).toBe(false);
+    expect(rejected.error).toContain("not in the allowlist");
+    expect(rejected.files).toEqual([]);
+  });
+
+  it("rejects unknown, duplicate and oversized selections", () => {
+    expect(planPackages("python", ["pip:not-real"]).error).toContain("not in the allowlist");
+    expect(planPackages("python", ["pip:requests", "pip:requests"]).error).toContain(
+      "more than once",
+    );
+    expect(planPackages("python", Array(13).fill("pip:requests")).error).toContain("at most 12");
+    expect(planPackages("brainfuck", ["pip:requests"]).error).toContain("no allowlisted packages");
+  });
+
+  it("returns an empty plan when no packages are requested", () => {
+    const plan = planPackages("javascript", []);
+    expect(plan).toEqual({ ok: true, packages: [], labels: [], files: [], note: "" });
+  });
+
+  it("serializes the public package catalog without runtime state", () => {
+    const catalog = publicPackageCatalog();
+    expect(catalog.length).toBe(PACKAGE_GROUPS.length);
+    expect(catalog[0]).not.toBe(PACKAGE_GROUPS[0]);
+    expect(catalog[0]?.packages[0]).not.toBe(PACKAGE_GROUPS[0]?.packages[0]);
   });
 });

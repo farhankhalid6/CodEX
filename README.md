@@ -14,7 +14,7 @@ executes the whole file or just the selection in a disposable sandbox.
 Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres + Auth
    │                     │
    │                     ├──► watsonx.ai (Granite, streaming SSE)
-   │                     └──► Wandbox (compile + run, free)
+   │                     └──► Piston runner API (compile + run, free)
    │
    └──WSS──► Realtime server (apps/realtime) ──► Supabase (service role)
                     Yjs rooms, awareness, debounced saves
@@ -26,6 +26,7 @@ Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres 
 | ----------- | --------------------------------------------------------------------------------------------------- |
 | Editor      | Monaco, 22 languages, auto-detected on paste, pretty print, light/dark themes                       |
 | Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs                                   |
+| Workspace   | Private per-user drafts, branches, commits, push, pull requests and AI-gated merges                 |
 | Presence    | Awareness names + colours, remote selections via `y-monaco`                                         |
 | Access      | Owner / editor / commentor / viewer, signed room tokens, share dialog with 30-day access links      |
 | Chat        | Session-scoped live chat over the same WebSocket, signed-in participants only                       |
@@ -33,7 +34,7 @@ Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres 
 | Versions    | Manual snapshots, restore for every participant, newest 50 kept                                     |
 | Library     | Dashboard with server-side search, copy links, delete, fork                                         |
 | AI          | Granite chat streaming, explain / bugs / comments, read-only Monaco code blocks, never auto-applied |
-| Console     | Run file or selection on Wandbox: optional stdin, stdout/stderr, compiler output, exit code, time   |
+| Console     | Run file or selection on Piston: 53-language catalog, allowlisted packages, stdin and full output   |
 | Safety      | Per-user + per-IP + daily token limits, prompt-injection framing, run rate limit                    |
 | Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup                             |
 
@@ -198,19 +199,21 @@ deployment is the free stack described above.
 
 ## API surface
 
-| Route                                           | Auth           | Purpose                                        |
-| ----------------------------------------------- | -------------- | ---------------------------------------------- |
-| `POST /api/rooms`                               | optional       | Create a room (anonymous rooms always expire)  |
-| `GET/PATCH/DELETE /api/rooms/[slug]`            | cookie / owner | Read, rename, delete                           |
-| `POST /api/rooms/[slug]/token`                  | room access    | Mint the 2-hour room JWT (`?access=` honored)  |
-| `POST /api/rooms/[slug]/share`                  | editor/owner   | Mint a 30-day signed access link               |
-| `GET/POST /api/rooms/[slug]/snapshots`          | room token     | List and create versions                       |
-| `GET /api/rooms/[slug]/snapshots/[id]`          | room token     | Fetch a version for restore                    |
-| `GET /api/rooms/[slug]/snapshots/[id]/download` | room token     | Download the COS snapshot JSON                 |
-| `POST /api/rooms/[slug]/fork`                   | signed in      | Copy a room into your account                  |
-| `POST /api/ai`                                  | room token     | SSE stream from watsonx                        |
-| `POST /api/run`                                 | room token     | Compile + run the file or selection on Wandbox |
-| `GET /api/health`                               | public         | Liveness + database + AI config                |
+| Route                                           | Auth           | Purpose                                       |
+| ----------------------------------------------- | -------------- | --------------------------------------------- |
+| `POST /api/rooms`                               | optional       | Create a room (anonymous rooms always expire) |
+| `GET/PATCH/DELETE /api/rooms/[slug]`            | cookie / owner | Read, rename, delete                          |
+| `POST /api/rooms/[slug]/token`                  | room access    | Mint the 2-hour room JWT (`?access=` honored) |
+| `POST /api/rooms/[slug]/share`                  | editor/owner   | Mint a 30-day signed access link              |
+| `GET/POST /api/rooms/[slug]/snapshots`          | room token     | List and create versions                      |
+| `GET /api/rooms/[slug]/snapshots/[id]`          | room token     | Fetch a version for restore                   |
+| `GET /api/rooms/[slug]/snapshots/[id]/download` | room token     | Download the COS snapshot JSON                |
+| `POST /api/rooms/[slug]/fork`                   | signed in      | Copy a room into your account                 |
+| `POST /api/ai`                                  | room token     | SSE stream from watsonx                       |
+| `POST /api/run`                                 | room token     | Compile + run on the external Piston runner   |
+| `GET /api/runtimes`                             | public         | Language catalog and package allowlist        |
+| `POST /api/git/ai-review`                       | editor token   | AI approve/reject Gate for a pull request     |
+| `GET /api/health`                               | public         | Liveness + database + AI config               |
 
 The realtime server exposes `GET /health` and upgrades at
 `/ws/<room>?token=<room-jwt>`.
@@ -236,6 +239,29 @@ The realtime server exposes `GET /health` and upgrades at
 - When the last participant leaves, the room is saved and evicted after 15
   minutes of inactivity.
 
+## Git-style workspace
+
+Editors work in a private draft by default. The draft lives in that browser's
+localStorage and is never written to the shared Yjs document, the realtime
+server or Supabase. Switching to Shared shows the live room document.
+
+The Git panel adds a small Git-like workflow over the room:
+
+- **Pull** copies the live shared code into the private draft.
+- **Commit** records a private snapshot with a message and hash.
+- **Push** publishes that snapshot to a branch and notifies the room. Pushing
+  `main` updates the shared document directly.
+- **Open PR** proposes a pushed feature branch against `main`.
+- **Review with AI** asks watsonx to approve or reject the diff. The model only
+  returns a decision and reasons; it never edits code.
+- **Merge** is blocked unless the PR is AI-approved and the shared code still
+  matches the PR base hash. Merging writes the approved commit to the shared
+  document and notifies everyone.
+
+Branch heads, commits, pull requests and notifications are stored in the shared
+Yjs `git` map. Commit snapshots stay private until push; published commits carry
+their code so other participants can review and merge them.
+
 ## Pretty print and the run console
 
 **Format** is a conservative whitespace-only formatter (`apps/web/lib/format-code.ts`).
@@ -256,16 +282,23 @@ duration. Requests are authenticated with the same room token as the editor,
 limited per actor + hashed IP (10 runs/minute), capped at 100,000 source
 characters and 24,000 output characters, and time out after 25 seconds.
 
-Execution is delegated to the free, keyless [Wandbox](https://wandbox.org)
-service, so nothing is installed in the room and no API key is required. The
-runnable languages are JavaScript, TypeScript, Python, Java, C#, C++, C, Go,
-Rust, PHP, Ruby, Swift and Bash. Two details worth knowing:
+Execution is delegated to a free, keyless Piston-compatible runner API
+(`RUNNER_API_URL`, default `https://emkc.org/api/v2/piston`). The console offers
+a curated 53-language catalog and resolves the concrete runtime version from the
+runner's `/runtimes` endpoint. `GET /api/runtimes` exposes the public catalog.
 
-- Wandbox compiles the single source field as `prog.java`. `javac` refuses a
-  top-level `public` type whose name differs from the file name, so the route
-  drops that modifier at brace depth 0 (ignoring strings, comments and text
-  blocks) and returns a `note` that the console displays. Nested `public` types
-  are untouched and behaviour is identical for a single-file program.
+Packages are managed by a backend allowlist rather than by the browser. Selecting
+npm, pip, Maven, crates.io, Go module, RubyGems or other allowlisted packages adds
+pinned manifests to the run request and shows the selected versions in the
+result. Public Piston may preinstall only a subset of those packages; full
+install-on-run support needs a self-hosted runner later.
+
+Two details worth knowing:
+
+- Java is submitted as `prog.java`. `javac` refuses a top-level `public` type
+  whose name differs from the file name, so the route drops that modifier at
+  brace depth 0 (ignoring strings, comments and text blocks) and returns a
+  `note` that the console displays. Nested `public` types are untouched.
 - The sandbox is a shared third-party service. Treat the console as a teaching
   aid, not a place for secrets or private data.
 
@@ -278,8 +311,10 @@ Rust, PHP, Ruby, Swift and Bash. Two details worth knowing:
 - AI results are streamed into a side panel. There is no code path that applies
   model output to the document.
 - Console runs are authenticated with the room token, rate-limited, and executed
-  outside the app on Wandbox. Output is returned only to the requester; nothing
-  is written to the room or to Supabase.
+  outside the app on the configured Piston runner. Output is returned only to
+  the requester; nothing is written to the room or to Supabase.
+- AI merge review treats the proposed code as untrusted data and only returns an
+  approve/reject decision. It never writes to the shared document.
 - Rate limits are enforced from `ai_requests` rows: per actor, per hashed IP and
   a daily token budget. IPs are salted hashes, never stored raw.
 - Anonymous rooms are deleted by the cleanup job after `expires_at`.
@@ -295,9 +330,10 @@ Rust, PHP, Ruby, Swift and Bash. Two details worth knowing:
 - Image uploads and password-protected rooms from the original prototype were
   intentionally not ported. Signed access links and private rooms cover the
   same teaching workflow.
-- The console depends on Wandbox, a free shared service: it can be busy or
-  briefly unavailable, and it does not run Kotlin. Long-running or interactive
-  programs are not supported (25-second cap, no persistent process).
+- The console depends on a free shared Piston runner: it can be busy or briefly
+  unavailable, and the public instance may not preinstall every allowlisted
+  package. Long-running or interactive programs are not supported (25-second
+  cap, no persistent process).
 - Format is intentionally conservative. It fixes indentation but does not
   re-wrap long lines, split one-liners, or restyle code the way a language
   specific formatter would.

@@ -1,49 +1,22 @@
-export interface RunRuntime {
-  id: string;
-  label: string;
+import {
+  matchPistonRuntime,
+  runnerLanguageFor,
+  type PistonRuntimeInfo,
+  type RunnerLanguage,
+} from "./runtime-catalog";
+import { planPackages, type RunnerFile } from "./runtime-packages";
+
+export interface RunRuntime extends RunnerLanguage {
   version: string;
 }
 
-export const RUN_RUNTIMES: Record<string, RunRuntime> = {
-  javascript: { id: "nodejs-20.17.0", label: "Node.js", version: "20.17.0" },
-  typescript: { id: "typescript-5.6.2", label: "TypeScript", version: "5.6.2" },
-  python: { id: "cpython-3.12.16", label: "CPython", version: "3.12.16" },
-  java: { id: "openjdk-jdk-21+35", label: "OpenJDK", version: "21" },
-  csharp: { id: "mono-6.12.0.199", label: "Mono C#", version: "6.12" },
-  cpp: { id: "gcc-13.2.0", label: "GCC (C++)", version: "13.2.0" },
-  c: { id: "gcc-13.2.0-c", label: "GCC (C)", version: "13.2.0" },
-  go: { id: "go-1.23.12", label: "Go", version: "1.23.12" },
-  rust: { id: "rust-1.100.0", label: "Rust", version: "1.100.0" },
-  php: { id: "php-8.3.12", label: "PHP", version: "8.3.12" },
-  ruby: { id: "ruby-3.4.9", label: "Ruby", version: "3.4.9" },
-  swift: { id: "swift-6.0.1", label: "Swift", version: "6.0.1" },
-  shell: { id: "bash", label: "Bash", version: "5" },
-};
-
-const ALIASES: Record<string, string> = {
-  js: "javascript",
-  jsx: "javascript",
-  ts: "typescript",
-  tsx: "typescript",
-  py: "python",
-  "c++": "cpp",
-  cs: "csharp",
-  "c#": "csharp",
-  sh: "shell",
-  bash: "shell",
-  zsh: "shell",
-  rs: "rust",
-  kt: "kotlin",
-  rb: "ruby",
-};
-
 export function runtimeFor(language: string): RunRuntime | null {
-  const id = ALIASES[language.trim().toLowerCase()] ?? language.trim().toLowerCase();
-  return RUN_RUNTIMES[id] ?? null;
+  const entry = runnerLanguageFor(language);
+  return entry ? { ...entry, version: "*" } : null;
 }
 
 export function isRunnable(language: string): boolean {
-  return runtimeFor(language) !== null;
+  return runnerLanguageFor(language) !== null;
 }
 
 interface JavaScanState {
@@ -142,7 +115,7 @@ export interface PreparedSource {
 }
 
 export function prepareSource(language: string, code: string): PreparedSource {
-  const id = ALIASES[language.trim().toLowerCase()] ?? language.trim().toLowerCase();
+  const id = runnerLanguageFor(language)?.id;
 
   if (id !== "java") return { code };
 
@@ -179,4 +152,281 @@ export const MAX_OUTPUT_CHARS = 24_000;
 export function truncate(value: string, limit = MAX_OUTPUT_CHARS): string {
   if (value.length <= limit) return value;
   return `${value.slice(0, limit)}\n… output truncated (${value.length.toLocaleString()} characters)`;
+}
+
+const DEFAULT_RUNNER_API_URL = "https://emkc.org/api/v2/piston";
+const RUNTIME_CACHE_MS = 600_000;
+
+interface RuntimeCache {
+  expiresAt: number;
+  value: PistonRuntimeInfo[] | null;
+  pending: Promise<PistonRuntimeInfo[]> | null;
+}
+
+const runtimeCache: RuntimeCache = { expiresAt: 0, value: null, pending: null };
+
+export class RunnerError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status = 502) {
+    super(message);
+    this.name = "RunnerError";
+    this.status = status;
+  }
+}
+
+function runnerBaseUrl(): string {
+  return (process.env.RUNNER_API_URL || DEFAULT_RUNNER_API_URL).replace(/\/+$/, "");
+}
+
+function asRuntimeInfo(value: unknown): PistonRuntimeInfo | null {
+  if (!value || typeof value !== "object") return null;
+  const item = value as Record<string, unknown>;
+  if (typeof item.language !== "string" || typeof item.version !== "string") return null;
+
+  return {
+    language: item.language,
+    version: item.version,
+    aliases: Array.isArray(item.aliases)
+      ? item.aliases.filter((alias): alias is string => typeof alias === "string")
+      : [],
+    runtime: typeof item.runtime === "string" ? item.runtime : undefined,
+  };
+}
+
+export async function loadPistonRuntimes(signal?: AbortSignal): Promise<PistonRuntimeInfo[]> {
+  const now = Date.now();
+  if (runtimeCache.value && runtimeCache.expiresAt > now) return runtimeCache.value;
+  if (runtimeCache.pending) return runtimeCache.pending;
+
+  const pending = (async () => {
+    const response = await fetch(`${runnerBaseUrl()}/runtimes`, {
+      headers: { accept: "application/json", "user-agent": "CodEX-console/1.0" },
+      signal,
+      cache: "no-store",
+    });
+
+    if (!response.ok) throw new Error(`Runner runtime list failed (${response.status})`);
+
+    const data: unknown = await response.json();
+    if (!Array.isArray(data)) throw new Error("Runner runtime list was malformed");
+
+    const runtimes = data
+      .map(asRuntimeInfo)
+      .filter((runtime): runtime is PistonRuntimeInfo => runtime !== null);
+
+    runtimeCache.value = runtimes;
+    runtimeCache.expiresAt = Date.now() + RUNTIME_CACHE_MS;
+    return runtimes;
+  })();
+
+  runtimeCache.pending = pending;
+
+  try {
+    return await pending;
+  } finally {
+    runtimeCache.pending = null;
+  }
+}
+
+export type ResolutionStatus = "resolved" | "unsupported" | "list-unavailable";
+
+export interface ResolvedRunner {
+  status: ResolutionStatus;
+  language: string;
+  version: string;
+}
+
+export async function resolvePistonRuntime(
+  entry: RunnerLanguage,
+  signal?: AbortSignal,
+): Promise<ResolvedRunner> {
+  try {
+    const runtimes = await loadPistonRuntimes(signal);
+    const match = matchPistonRuntime(entry, runtimes);
+
+    if (match) {
+      return { status: "resolved", language: entry.pistonLanguage, version: match.version };
+    }
+
+    return { status: "unsupported", language: entry.pistonLanguage, version: "*" };
+  } catch (error) {
+    if (signal?.aborted) throw error;
+    return { status: "list-unavailable", language: entry.pistonLanguage, version: "*" };
+  }
+}
+
+function sourceFileName(entry: RunnerLanguage): string {
+  return entry.id === "java" ? "prog.java" : `main.${entry.extension}`;
+}
+
+interface PistonSection {
+  stdout?: string;
+  stderr?: string;
+  output?: string;
+  code?: number | null;
+  signal?: string | null;
+}
+
+interface PistonExecuteResponse {
+  run?: PistonSection;
+  compile?: PistonSection;
+  message?: string;
+}
+
+function asSection(value: unknown): PistonSection | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const section = value as Record<string, unknown>;
+  return {
+    stdout: typeof section.stdout === "string" ? section.stdout : "",
+    stderr: typeof section.stderr === "string" ? section.stderr : "",
+    output: typeof section.output === "string" ? section.output : "",
+    code: typeof section.code === "number" ? section.code : null,
+    signal: typeof section.signal === "string" ? section.signal : null,
+  };
+}
+
+function runnerMessage(value: unknown): string {
+  if (!value || typeof value !== "object") return "";
+  const message = (value as Record<string, unknown>).message;
+  return typeof message === "string" ? truncate(message.trim(), 240) : "";
+}
+
+async function executePiston(
+  entry: RunnerLanguage,
+  resolved: ResolvedRunner,
+  prepared: PreparedSource,
+  stdin: string,
+  files: RunnerFile[],
+  signal: AbortSignal,
+): Promise<PistonExecuteResponse> {
+  const response = await fetch(`${runnerBaseUrl()}/execute`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json",
+      "user-agent": "CodEX-console/1.0",
+    },
+    body: JSON.stringify({
+      language: resolved.language,
+      version: resolved.version,
+      files: [{ name: sourceFileName(entry), content: prepared.code }, ...files],
+      stdin,
+      compile_timeout: 10_000,
+      run_timeout: 5_000,
+    }),
+    signal,
+  });
+
+  const data = (await response.json().catch(() => ({}))) as PistonExecuteResponse;
+  if (!response.ok) {
+    const detail = runnerMessage(data);
+
+    if (resolved.status === "list-unavailable") {
+      throw new RunnerError(
+        `The external runner could not run ${entry.label}. Its runtime list is unavailable, so the version could not be verified.${
+          detail ? ` Runner said: ${detail}` : ""
+        }`,
+        502,
+      );
+    }
+
+    if (response.status === 429) {
+      throw new RunnerError("The shared code runner is busy. Try again in a few seconds.", 429);
+    }
+
+    throw new RunnerError(detail || `The code runner rejected the request (${response.status})`);
+  }
+
+  return data;
+}
+
+export interface RunRequest {
+  language: string;
+  code: string;
+  stdin?: string;
+  packages?: string[];
+}
+
+export interface RunResult {
+  ok: true;
+  stdout: string;
+  stderr: string;
+  output: string;
+  exitCode: number | null;
+  signal: string | null;
+  compileOutput: string;
+  language: string;
+  version: string;
+  note?: string;
+  packages: string[];
+  runner: "piston";
+}
+
+export async function runSource(input: RunRequest): Promise<RunResult> {
+  const entry = runnerLanguageFor(input.language);
+  if (!entry) {
+    throw new RunnerError(`Running ${input.language} is not supported in the console yet`, 400);
+  }
+
+  const plan = planPackages(input.language, input.packages);
+  if (!plan.ok) throw new RunnerError(plan.error ?? "Invalid package selection", 422);
+
+  const prepared = prepareSource(input.language, input.code);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25_000);
+
+  try {
+    const resolved = await resolvePistonRuntime(entry, controller.signal);
+
+    if (resolved.status === "unsupported") {
+      throw new RunnerError(`The external runner does not currently provide ${entry.label}.`, 400);
+    }
+
+    const response = await executePiston(
+      entry,
+      resolved,
+      prepared,
+      input.stdin ?? "",
+      plan.files,
+      controller.signal,
+    );
+
+    const run = asSection(response.run);
+    const compile = asSection(response.compile);
+    const stdout = truncate(run?.stdout ?? "");
+    const stderr = truncate(run?.stderr ?? "");
+    const exitCode = run?.code ?? null;
+    const compileFailed = compile?.code != null && compile.code !== 0;
+    const compileOutput = truncate(
+      compile?.stderr ||
+        (compileFailed || (exitCode !== 0 && !stdout) ? compile?.output || "" : ""),
+    );
+
+    const notes = [prepared.note, plan.note].filter(
+      (value): value is string => typeof value === "string" && value.trim().length > 0,
+    );
+    if (resolved.status === "list-unavailable") {
+      notes.unshift(
+        "The runner runtime list was unavailable, so the default version was requested.",
+      );
+    }
+
+    return {
+      ok: true,
+      stdout,
+      stderr,
+      output: truncate(run?.output || [stdout, stderr].filter(Boolean).join("\n")),
+      exitCode,
+      signal: run?.signal || null,
+      compileOutput,
+      language: entry.label,
+      version: resolved.version,
+      note: notes.length > 0 ? notes.join(" ") : undefined,
+      packages: plan.packages,
+      runner: "piston",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
 }

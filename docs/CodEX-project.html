@@ -400,6 +400,7 @@
         <li>Realtime collaboration</li>
         <li>The AI explainer</li>
         <li>Pretty print and AI code blocks</li>
+        <li>Git-style workspace</li>
         <li>The run console</li>
         <li>Data model and API</li>
         <li>Free deployment</li>
@@ -506,10 +507,16 @@
             </td>
           </tr>
           <tr>
+            <td>Workspace</td>
+            <td>
+              Private per-user drafts, branches, commits, push, pull requests and AI-gated merges.
+            </td>
+          </tr>
+          <tr>
             <td>Console</td>
             <td>
-              Run the file or selection on Wandbox with optional stdin, 13 runtimes and full
-              compiler output.
+              Run the file or selection on Piston with a 53-language catalog, allowlisted backend
+              packages, optional stdin and full compiler output.
             </td>
           </tr>
           <tr>
@@ -534,7 +541,7 @@ Browser (Monaco + Yjs client + awareness)
    ├── HTTPS ──► Next.js web on Vercel ──► Supabase Postgres + Auth
    │                  │
    │                  ├──► watsonx.ai (Granite, streaming SSE)
-   │                  └──► Wandbox (compile + run, free, keyless)
+   │                  └──► Piston runner API (compile + run, free, keyless)
    │
    └── WSS ────► Realtime server on Render ──► Supabase (service role)
                      Yjs rooms, awareness, debounced saves</pre>
@@ -715,7 +722,27 @@ Browser (Monaco + Yjs client + awareness)
     </section>
 
     <section>
-      <h2>7. The run console</h2>
+      <h2>7. Git-style workspace</h2>
+      <p>
+        Editors open in a private draft stored in this browser's localStorage. It is never sent to
+        the realtime room, written to Supabase or shown to other participants. Switching to Shared
+        shows the live Yjs document everyone else sees.
+      </p>
+      <p>
+        The Git panel provides Pull, Commit, Push, branch selection, Open PR, Review with AI and
+        Merge. Push publishes a committed snapshot to a branch and notifies the room. A pull request
+        proposes a feature branch against <code>main</code>. watsonx.ai reviews the diff and returns
+        only an approve/reject decision with reasons; it never edits code.
+      </p>
+      <div class="callout">
+        <strong>Merge gate.</strong> Merge is disabled unless the PR is AI-approved and the shared
+        code still matches the PR base hash. This prevents an approved change from silently
+        overwriting newer collaboration.
+      </div>
+    </section>
+
+    <section>
+      <h2>8. The run console</h2>
       <p>
         The Run tab executes the whole file or the current selection. It takes optional stdin and
         reports stdout, stderr, compiler output, exit code and duration. Requests are authenticated
@@ -724,15 +751,21 @@ Browser (Monaco + Yjs client + awareness)
         seconds.
       </p>
       <p>
-        Execution is delegated to the free, keyless <strong>Wandbox</strong> service
-        (<code>https://wandbox.org/api/compile.json</code>). Nothing is installed in the room, no
-        API key is required, and output is returned only to the requester. The runnable languages
-        are JavaScript, TypeScript, Python, Java, C#, C++, C, Go, Rust, PHP, Ruby, Swift and Bash.
+        Execution is delegated to a free, keyless Piston-compatible runner API
+        (<code>RUNNER_API_URL</code>, default <code>https://emkc.org/api/v2/piston</code>). The
+        console resolves concrete runtime versions from <code>/runtimes</code> and exposes a curated
+        53-language catalog through <code>GET /api/runtimes</code>.
+      </p>
+      <p>
+        Packages come from a backend allowlist. Selecting npm, pip, Maven, crates.io, Go module,
+        RubyGems or other pinned packages adds manifests to the run request and shows the selected
+        versions in the result. Public Piston may preinstall only a subset of them; complete
+        install-on-run support needs a self-hosted runner later.
       </p>
 
       <h3>Java and the single-file runner</h3>
       <p>
-        Wandbox compiles the single source field as <code>prog.java</code>.
+        The runner compiles the single source field as <code>prog.java</code>.
         <code>javac</code> refuses a top-level <code>public</code> type whose name differs from the
         file name, so <code>public class Mahn</code> fails with
         <code>class Mahn is public, should be declared in a file named Mahn.java</code>. The route
@@ -743,12 +776,12 @@ Browser (Monaco + Yjs client + awareness)
 
       <div class="callout">
         <strong>Shared sandbox.</strong> The console is a teaching aid, not a place for secrets or
-        private data. It does not run Kotlin, long-running processes or interactive programs.
+        private data. It does not run long-running processes or interactive programs.
       </div>
     </section>
 
     <section>
-      <h2>8. Data model and API</h2>
+      <h2>9. Data model and API</h2>
       <p>
         Supabase is the source of truth; IBM COS is an optional mirror. Four tables hold the product
         state, and six <code>SECURITY DEFINER</code> RPCs are granted only to
@@ -850,7 +883,17 @@ Browser (Monaco + Yjs client + awareness)
           <tr>
             <td><code>POST /api/run</code></td>
             <td>room token</td>
-            <td>Compile + run the file or selection on Wandbox.</td>
+            <td>Compile + run the file or selection on the external Piston runner.</td>
+          </tr>
+          <tr>
+            <td><code>GET /api/runtimes</code></td>
+            <td>public</td>
+            <td>Language catalog and backend package allowlist.</td>
+          </tr>
+          <tr>
+            <td><code>POST /api/git/ai-review</code></td>
+            <td>editor token</td>
+            <td>AI approve/reject gate for a pull request.</td>
           </tr>
           <tr>
             <td><code>GET /api/health</code></td>
@@ -867,7 +910,7 @@ Browser (Monaco + Yjs client + awareness)
     </section>
 
     <section>
-      <h2>9. Free deployment</h2>
+      <h2>10. Free deployment</h2>
       <p>
         The default topology is the free, no-card stack in <code>deploy/free-stack.md</code>. Vercel
         Hobby serves the web app and APIs, one Render Free service runs the realtime server,
@@ -930,7 +973,7 @@ Browser (Monaco + Yjs client + awareness)
     </section>
 
     <section>
-      <h2>10. Security and limits</h2>
+      <h2>11. Security and limits</h2>
       <h3>Enforced</h3>
       <ul>
         <li>
@@ -962,8 +1005,8 @@ Browser (Monaco + Yjs client + awareness)
           not ported.
         </li>
         <li>
-          The console depends on Wandbox, a free shared service: it can be busy, and it does not run
-          Kotlin or long-running programs.
+          The console depends on a free shared Piston runner: it can be busy, and the public
+          instance may not preinstall every allowlisted package or run long-running programs.
         </li>
         <li>
           Format is conservative: it fixes indentation but does not re-wrap long lines or split
@@ -977,7 +1020,7 @@ Browser (Monaco + Yjs client + awareness)
     </section>
 
     <section>
-      <h2>11. Verification</h2>
+      <h2>12. Verification</h2>
       <p>
         The final production smoke test ran on 22 November 2026 against the live deployment. The
         local quality gates also pass.
@@ -1042,7 +1085,7 @@ Browser (Monaco + Yjs client + awareness)
     </section>
 
     <section>
-      <h2>12. Repository and local setup</h2>
+      <h2>13. Repository and local setup</h2>
       <pre>
 apps/web               Next.js 16 App Router, API routes, Monaco client
 apps/realtime          Yjs WebSocket server (ws + y-protocols)
@@ -1108,7 +1151,7 @@ npm run dev</pre>
     </section>
 
     <section class="keep">
-      <h2>13. Documentation</h2>
+      <h2>14. Documentation</h2>
       <table>
         <thead>
           <tr>

@@ -10,16 +10,35 @@ import {
   AWARENESS_USER_KEY,
   DEFAULT_LANGUAGE,
   FILE_EXTENSIONS,
+  GIT_BRANCH_MAIN,
+  GIT_REVIEW_MAX_CHARS,
   LANGUAGES,
   LANGUAGE_LABELS,
   MAX_CODE_CHARS,
+  Y_GIT_KEY,
   Y_META_KEY,
   Y_TEXT_KEY,
+  canMergePr,
   colorForId,
+  createEmptyGitState,
   detectLanguage,
   guestName,
+  hashCode,
+  isGitState,
   isLanguage,
+  makeCommitId,
+  makeNotificationId,
+  makePrId,
+  normalizeBranchName,
   slugify,
+  withBranch,
+  withCommit,
+  withNotification,
+  withPullRequest,
+  type GitCommit,
+  type GitNotification,
+  type GitPullRequest,
+  type GitState,
   type Language,
   type RoomRole,
 } from "@codex/shared";
@@ -30,6 +49,7 @@ import {
   IconDownload,
   IconEye,
   IconFormat,
+  IconHistory,
   IconPencil,
   IconShare,
   IconTerminal,
@@ -39,14 +59,17 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { AiPanel } from "@/components/room/ai-panel";
 import { ChatPanel } from "@/components/room/chat-panel";
 import { ConsolePanel } from "@/components/room/console-panel";
+import { GitPanel } from "@/components/room/git-panel";
 import { ShareDialog } from "@/components/room/share-dialog";
 import { VersionsPanel } from "@/components/room/versions-panel";
 import { getClientId, getDisplayName, setDisplayName } from "@/lib/client-storage";
+import { loadDraftDoc, saveDraftDoc } from "@/lib/draft-doc";
 import { formatCode } from "@/lib/format-code";
 
 type Editor = MonacoEditor.IStandaloneCodeEditor;
 type ConnectionStatus = "connecting" | "connected" | "disconnected";
-type SidePanel = "ai" | "chat" | "console" | "versions";
+type EditorMode = "shared" | "draft";
+type SidePanel = "ai" | "chat" | "console" | "versions" | "git";
 
 const AUTO_LANGUAGE_ORIGIN = "auto-language";
 const INIT_LANGUAGE_ORIGIN = "init-language";
@@ -69,6 +92,11 @@ interface AwarenessUser {
   name?: string;
   color?: string;
   colorLight?: string;
+}
+
+interface PendingCommit {
+  commit: GitCommit;
+  code: string;
 }
 
 function realtimeBase(): string {
@@ -128,6 +156,39 @@ function expiryLabel(expiresAt: string | null): string | null {
   return `Expires in ${days} days`;
 }
 
+function readGitState(doc: Y.Doc): GitState {
+  const raw = doc.getMap<unknown>(Y_GIT_KEY).get("state");
+  return isGitState(raw) ? raw : createEmptyGitState();
+}
+
+function writeGitState(doc: Y.Doc, state: GitState, origin: string): void {
+  doc.transact(() => doc.getMap<unknown>(Y_GIT_KEY).set("state", state), origin);
+}
+
+function replaceText(text: Y.Text, value: string, origin: string): void {
+  text.doc?.transact(() => {
+    text.delete(0, text.length);
+    text.insert(0, value);
+  }, origin);
+}
+
+function gitNotice(
+  actorId: string,
+  actorName: string,
+  kind: GitNotification["kind"],
+  message: string,
+): GitNotification {
+  const at = new Date().toISOString();
+  return {
+    id: makeNotificationId(`${actorId}:${at}:${Math.random()}`),
+    at,
+    actorId,
+    actorName,
+    kind,
+    message,
+  };
+}
+
 export function RoomClient({
   slug,
   initialTitle,
@@ -159,12 +220,23 @@ export function RoomClient({
   const [userName, setUserName] = useState(displayName ?? "");
   const [shareOpen, setShareOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [mode, setMode] = useState<EditorMode>(canEdit ? "draft" : "shared");
+  const [draft, setDraft] = useState<{ doc: Y.Doc; text: Y.Text } | null>(null);
+  const [draftCode, setDraftCode] = useState("");
+  const [sharedCode, setSharedCode] = useState("");
+  const [gitState, setGitState] = useState<GitState>(() => createEmptyGitState());
+  const [currentBranch, setCurrentBranch] = useState(GIT_BRANCH_MAIN);
+  const [pendingCommits, setPendingCommits] = useState<Record<string, PendingCommit>>({});
+  const [gitBusy, setGitBusy] = useState<string | null>(null);
+  const [gitError, setGitError] = useState<string | null>(null);
 
   const clientIdRef = useRef("");
   const userColorRef = useRef("");
   const userNameRef = useRef(displayName ?? "");
   const languageLockedRef = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftSeededRef = useRef(false);
+  const seenNotificationsRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -320,6 +392,30 @@ export function RoomClient({
   }, [attempt, slug, displayName, viewKey, shareToken]);
 
   useEffect(() => {
+    if (!canEdit) {
+      setDraft(null);
+      setDraftCode("");
+      setMode("shared");
+      return;
+    }
+
+    const clientId = clientIdRef.current || getClientId();
+    if (!clientId) return;
+
+    clientIdRef.current = clientId;
+    draftSeededRef.current = false;
+    const loaded = loadDraftDoc(slug, clientId);
+    setDraft(loaded);
+    setDraftCode(loaded.text.toString());
+    setMode("draft");
+
+    return () => {
+      saveDraftDoc(slug, clientId, loaded.doc);
+      loaded.doc.destroy();
+    };
+  }, [slug, canEdit]);
+
+  useEffect(() => {
     if (!doc) return;
 
     const meta = doc.getMap<unknown>(Y_META_KEY);
@@ -354,12 +450,22 @@ export function RoomClient({
     let initialRead = true;
 
     const update = () => {
+      const shared = text.toString();
       setChars(text.length);
+      setSharedCode(shared);
+
+      if (draft && canEdit && !draftSeededRef.current && shared.length > 0) {
+        if (draft.text.length === 0) {
+          draft.doc.transact(() => draft.text.insert(0, shared), "draft-seed");
+          saveDraftDoc(slug, clientIdRef.current, draft.doc);
+        }
+        draftSeededRef.current = true;
+      }
 
       if (initialRead) {
         initialRead = false;
       } else if (canEdit && !languageLockedRef.current && text.length >= 12) {
-        const detected = detectLanguage(text.toString());
+        const detected = detectLanguage(shared);
         if (detected !== "plaintext" && detected !== meta.get("language")) {
           doc.transact(() => meta.set("language", detected), AUTO_LANGUAGE_ORIGIN);
         }
@@ -378,10 +484,72 @@ export function RoomClient({
     update();
 
     return () => text.unobserve(update);
-  }, [doc, canEdit]);
+  }, [doc, canEdit, draft, slug]);
 
   useEffect(() => {
-    if (!doc || !provider || !editor) return;
+    if (!draft || !canEdit) return;
+
+    let capping = false;
+
+    const update = () => {
+      setDraftCode(draft.text.toString());
+
+      if (!capping && draft.text.length > MAX_CODE_CHARS) {
+        capping = true;
+        draft.doc.transact(() => {
+          draft.text.delete(MAX_CODE_CHARS, draft.text.length - MAX_CODE_CHARS);
+        }, "draft-cap");
+        capping = false;
+      }
+
+      saveDraftDoc(slug, clientIdRef.current, draft.doc);
+    };
+
+    draft.text.observe(update);
+    update();
+
+    return () => {
+      draft.text.unobserve(update);
+      saveDraftDoc(slug, clientIdRef.current, draft.doc);
+    };
+  }, [draft, canEdit, slug]);
+
+  useEffect(() => {
+    if (!doc) return;
+
+    const gitMap = doc.getMap<unknown>(Y_GIT_KEY);
+    let firstRead = true;
+
+    const apply = () => {
+      const raw = gitMap.get("state");
+      const next = isGitState(raw) ? raw : createEmptyGitState();
+      setGitState(next);
+
+      const seen = seenNotificationsRef.current;
+      if (firstRead) {
+        for (const notification of next.notifications) seen.add(notification.id);
+        firstRead = false;
+        return;
+      }
+
+      for (const notification of next.notifications) {
+        if (seen.has(notification.id)) continue;
+        seen.add(notification.id);
+        if (notification.actorId !== clientIdRef.current) showToast(notification.message);
+      }
+    };
+
+    const raw = gitMap.get("state");
+    if (!isGitState(raw) && canEdit) writeGitState(doc, createEmptyGitState(), "git-init");
+
+    gitMap.observe(apply);
+    apply();
+
+    return () => gitMap.unobserve(apply);
+  }, [doc, canEdit, showToast]);
+
+  useEffect(() => {
+    if (!doc || !editor) return;
 
     const model = editor.getModel();
     if (!model) return;
@@ -389,15 +557,18 @@ export function RoomClient({
     let disposed = false;
     let binding: { destroy(): void } | null = null;
 
+    const ytext = mode === "draft" && draft ? draft.text : doc.getText(Y_TEXT_KEY);
+    const editors = new Set<Editor>(mode === "shared" ? [editor] : []);
+    const awareness = mode === "shared" ? (provider?.awareness ?? null) : null;
+
+    if (mode === "draft" && provider) {
+      provider.awareness.setLocalStateField("selection", null);
+    }
+
     void import("y-monaco")
       .then(({ MonacoBinding }) => {
         if (disposed) return;
-        binding = new MonacoBinding(
-          doc.getText(Y_TEXT_KEY),
-          model,
-          new Set([editor]),
-          provider.awareness,
-        );
+        binding = new MonacoBinding(ytext, model, editors, awareness);
       })
       .catch((error) => {
         if (!disposed) console.error("Failed to bind the editor", error);
@@ -407,7 +578,7 @@ export function RoomClient({
       disposed = true;
       binding?.destroy();
     };
-  }, [doc, provider, editor]);
+  }, [doc, provider, editor, mode, draft]);
 
   const onReady = useCallback((next: Editor) => setEditor(next), []);
   const onSelectionChange = useCallback((text: string) => setSelection(text), []);
@@ -419,7 +590,15 @@ export function RoomClient({
     editor.focus();
   }, [editor]);
 
-  const getCode = useCallback(() => doc?.getText(Y_TEXT_KEY).toString() ?? "", [doc]);
+  const getCode = useCallback(() => {
+    if (mode === "draft" && draft) return draft.text.toString();
+    return doc?.getText(Y_TEXT_KEY).toString() ?? "";
+  }, [doc, draft, mode]);
+
+  const activeText = useCallback((): Y.Text | null => {
+    if (mode === "draft" && draft) return draft.text;
+    return doc?.getText(Y_TEXT_KEY) ?? null;
+  }, [doc, draft, mode]);
 
   const changeLanguage = (value: string) => {
     if (!isLanguage(value)) return;
@@ -485,16 +664,18 @@ export function RoomClient({
   }
 
   function formatDocument() {
-    if (!doc || !canEdit) return;
+    if (!canEdit) return;
 
-    const text = doc.getText(Y_TEXT_KEY);
+    const text = activeText();
+    if (!text) return;
+
     const formatted = formatCode(text.toString(), language);
     if (formatted === text.toString()) {
       showToast("Already formatted");
       return;
     }
 
-    doc.transact(() => {
+    text.doc?.transact(() => {
       text.delete(0, text.length);
       text.insert(0, formatted);
     }, "format");
@@ -503,9 +684,7 @@ export function RoomClient({
   }
 
   function download() {
-    if (!doc) return;
-
-    const text = doc.getText(Y_TEXT_KEY).toString();
+    const text = activeText()?.toString() ?? "";
     const extension = FILE_EXTENSIONS[language] ?? "txt";
     const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -531,6 +710,341 @@ export function RoomClient({
     showToast("Version restored");
   }
 
+  const changeMode = useCallback(
+    (next: EditorMode) => {
+      if (next === "draft" && !canEdit) return;
+      setMode(next);
+      setGitError(null);
+    },
+    [canEdit],
+  );
+
+  const pullDraft = useCallback(() => {
+    if (!doc || !draft || !canEdit || mode !== "draft") return;
+
+    const shared = doc.getText(Y_TEXT_KEY).toString();
+    draft.doc.transact(() => {
+      draft.text.delete(0, draft.text.length);
+      if (shared) draft.text.insert(0, shared);
+    }, "git-pull");
+    saveDraftDoc(slug, clientIdRef.current, draft.doc);
+    setGitError(null);
+    showToast("Pulled shared code into draft");
+  }, [canEdit, doc, draft, mode, showToast, slug]);
+
+  const commitDraft = useCallback(
+    (message: string) => {
+      if (!doc || !draft || !canEdit || mode !== "draft") {
+        setGitError("Switch to draft mode to commit.");
+        return;
+      }
+
+      const trimmed = message.trim();
+      if (!trimmed) {
+        setGitError("Enter a commit message.");
+        return;
+      }
+
+      const code = draft.text.toString();
+      if (!code.trim()) {
+        setGitError("There is nothing in the draft to commit.");
+        return;
+      }
+
+      const branchName = normalizeBranchName(currentBranch);
+      const state = readGitState(doc);
+      const parentId =
+        pendingCommits[branchName]?.commit.id ?? state.branches[branchName]?.headCommitId ?? null;
+      const at = new Date().toISOString();
+      const actorName = userNameRef.current || "Guest";
+      const commit: GitCommit = {
+        id: makeCommitId(`${clientIdRef.current}:${at}:${Math.random()}`),
+        message: trimmed,
+        author: actorName,
+        codeHash: hashCode(code),
+        packages: [],
+        createdAt: at,
+        parentId,
+      };
+
+      let next = withCommit(state, commit);
+      next = withNotification(
+        next,
+        gitNotice(
+          clientIdRef.current,
+          actorName,
+          "commit",
+          `Committed locally on ${branchName}: ${trimmed}`,
+        ),
+      );
+      writeGitState(doc, next, "git-commit");
+      setPendingCommits((current) => ({ ...current, [branchName]: { commit, code } }));
+      setCurrentBranch(branchName);
+      setGitError(null);
+      showToast("Commit created in your draft");
+    },
+    [canEdit, currentBranch, doc, draft, mode, pendingCommits, showToast],
+  );
+
+  const pushBranch = useCallback(() => {
+    if (!doc || !canEdit) return;
+
+    const branchName = normalizeBranchName(currentBranch);
+    const pending = pendingCommits[branchName];
+    if (!pending) {
+      setGitError("Commit to this branch before pushing.");
+      return;
+    }
+
+    const state = readGitState(doc);
+    const published: GitCommit = { ...pending.commit, code: pending.code };
+    let next = withCommit(state, published);
+    next = withBranch(next, {
+      name: branchName,
+      headCommitId: published.id,
+      updatedAt: new Date().toISOString(),
+    });
+    next = withNotification(
+      next,
+      gitNotice(
+        clientIdRef.current,
+        userNameRef.current || "Guest",
+        "push",
+        `Pushed ${branchName}: ${pending.commit.message}`,
+      ),
+    );
+    writeGitState(doc, next, "git-push");
+
+    if (branchName === GIT_BRANCH_MAIN) {
+      replaceText(doc.getText(Y_TEXT_KEY), pending.code, "git-push-main");
+    }
+
+    setPendingCommits((current) => {
+      const updated = { ...current };
+      delete updated[branchName];
+      return updated;
+    });
+    setGitError(null);
+    showToast(`Pushed ${branchName}`);
+  }, [canEdit, currentBranch, doc, pendingCommits, showToast]);
+
+  const openPr = useCallback(
+    (rawTitle: string) => {
+      if (!doc || !canEdit) return;
+
+      const branchName = normalizeBranchName(currentBranch);
+      if (branchName === GIT_BRANCH_MAIN) {
+        setGitError("Switch to a feature branch before opening a PR.");
+        return;
+      }
+
+      const title = rawTitle.trim();
+      if (!title) {
+        setGitError("Enter a PR title.");
+        return;
+      }
+
+      const state = readGitState(doc);
+      const branchState = state.branches[branchName];
+      if (!branchState?.headCommitId) {
+        setGitError("Push the branch before opening a PR.");
+        return;
+      }
+
+      const head = state.commits.find((commit) => commit.id === branchState.headCommitId);
+      if (!head?.code) {
+        setGitError("The pushed commit has no published code.");
+        return;
+      }
+
+      const pr: GitPullRequest = {
+        id: makePrId(`${clientIdRef.current}:${branchName}:${head.id}:${Date.now()}`),
+        title,
+        author: userNameRef.current || "Guest",
+        sourceBranch: branchName,
+        sourceCommitId: head.id,
+        baseBranch: GIT_BRANCH_MAIN,
+        baseHash: hashCode(doc.getText(Y_TEXT_KEY).toString()),
+        status: "open",
+        aiApproved: false,
+        aiScore: null,
+        aiReasons: [],
+        createdAt: new Date().toISOString(),
+      };
+
+      let next = withPullRequest(state, pr);
+      next = withNotification(
+        next,
+        gitNotice(clientIdRef.current, pr.author, "pr", `Opened PR “${title}” from ${branchName}`),
+      );
+      writeGitState(doc, next, "git-pr-open");
+      setGitError(null);
+      showToast("Pull request opened for AI review");
+    },
+    [canEdit, currentBranch, doc, showToast],
+  );
+
+  const reviewPr = useCallback(
+    async (prId: string) => {
+      if (!doc || !token) {
+        setGitError("Waiting for the room connection.");
+        return;
+      }
+
+      const state = readGitState(doc);
+      const pr = state.pullRequests.find((item) => item.id === prId);
+      if (!pr) return;
+
+      const head = state.commits.find((commit) => commit.id === pr.sourceCommitId);
+      if (!head?.code) {
+        setGitError("The PR code is not available for review.");
+        return;
+      }
+
+      const before = doc.getText(Y_TEXT_KEY).toString();
+      if (before.length > GIT_REVIEW_MAX_CHARS || head.code.length > GIT_REVIEW_MAX_CHARS) {
+        setGitError(
+          `AI review supports at most ${GIT_REVIEW_MAX_CHARS.toLocaleString()} characters per version.`,
+        );
+        return;
+      }
+
+      setGitBusy("AI is reviewing this merge…");
+      setGitError(null);
+
+      try {
+        const response = await fetch("/api/git/ai-review", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            roomId: slug,
+            language,
+            title: pr.title,
+            before,
+            after: head.code,
+          }),
+        });
+
+        const data = (await response.json().catch(() => ({}))) as {
+          ok?: boolean;
+          approved?: boolean;
+          score?: number;
+          reasons?: string[];
+          error?: string;
+        };
+        if (!response.ok || !data.ok) {
+          throw new Error(data.error ?? "The AI review failed");
+        }
+
+        const latest = readGitState(doc);
+        const latestPr = latest.pullRequests.find((item) => item.id === prId);
+        if (!latestPr || latestPr.status !== "open") return;
+
+        const approved = data.approved === true;
+        const score =
+          typeof data.score === "number" && Number.isFinite(data.score)
+            ? Math.max(0, Math.min(100, Math.round(data.score)))
+            : null;
+        const reasons = Array.isArray(data.reasons)
+          ? data.reasons
+              .filter(
+                (reason): reason is string =>
+                  typeof reason === "string" && reason.trim().length > 0,
+              )
+              .slice(0, 3)
+          : [];
+        const finalReasons =
+          reasons.length > 0 ? reasons : [approved ? "Looks good." : "No reasons provided."];
+        const reviewedAt = new Date().toISOString();
+
+        let next = withPullRequest(latest, {
+          ...latestPr,
+          aiApproved: approved,
+          aiScore: score,
+          aiReasons: finalReasons,
+          reviewedAt,
+        });
+        next = withNotification(
+          next,
+          gitNotice(
+            clientIdRef.current,
+            userNameRef.current || "Guest",
+            "review",
+            `AI ${approved ? "approved" : "rejected"} PR “${latestPr.title}”`,
+          ),
+        );
+        writeGitState(doc, next, "git-review");
+        showToast(approved ? "AI approved the merge" : "AI rejected the merge");
+      } catch (caught) {
+        setGitError(caught instanceof Error ? caught.message : "The AI review failed");
+      } finally {
+        setGitBusy(null);
+      }
+    },
+    [doc, language, showToast, slug, token],
+  );
+
+  const mergePr = useCallback(
+    (prId: string) => {
+      if (!doc || !canEdit) return;
+
+      const state = readGitState(doc);
+      const pr = state.pullRequests.find((item) => item.id === prId);
+      if (!pr) {
+        setGitError("That pull request no longer exists.");
+        return;
+      }
+
+      const shared = doc.getText(Y_TEXT_KEY).toString();
+      if (!canMergePr(pr, hashCode(shared))) {
+        setGitError(
+          "Merge blocked: AI approval is required and the shared code must match the PR base.",
+        );
+        return;
+      }
+
+      const head = state.commits.find((commit) => commit.id === pr.sourceCommitId);
+      if (!head?.code) {
+        setGitError("The PR code is not available for merge.");
+        return;
+      }
+
+      const mergedAt = new Date().toISOString();
+      const main = state.branches[GIT_BRANCH_MAIN] ?? {
+        name: GIT_BRANCH_MAIN,
+        headCommitId: null,
+        updatedAt: mergedAt,
+      };
+
+      replaceText(doc.getText(Y_TEXT_KEY), head.code, "git-merge");
+
+      let next = withBranch(state, {
+        ...main,
+        headCommitId: pr.sourceCommitId,
+        updatedAt: mergedAt,
+      });
+      next = withPullRequest(next, { ...pr, status: "merged", mergedAt });
+      next = withNotification(
+        next,
+        gitNotice(
+          clientIdRef.current,
+          userNameRef.current || "Guest",
+          "merge",
+          `Merged PR “${pr.title}” into ${GIT_BRANCH_MAIN}`,
+        ),
+      );
+      writeGitState(doc, next, "git-merge");
+      setGitError(null);
+      showToast(`Merged into ${GIT_BRANCH_MAIN}`);
+    },
+    [canEdit, doc, showToast],
+  );
+
+  const activeBranch = normalizeBranchName(currentBranch);
+  const hasPendingCommit = Boolean(pendingCommits[activeBranch]);
   const expiry = expiryLabel(expiresAt);
 
   return (
@@ -704,6 +1218,15 @@ export function RoomClient({
             >
               Versions
             </button>
+            <button
+              type="button"
+              className="btn btn-ghost flex-1 gap-1.5 px-2 data-[active=true]:bg-panel2 data-[active=true]:text-fg"
+              data-active={panel === "git"}
+              onClick={() => setPanel("git")}
+            >
+              <IconHistory width={14} height={14} />
+              Git
+            </button>
           </div>
 
           <div className={`min-h-0 flex-1 ${panel === "chat" ? "p-3" : "overflow-y-auto p-3"}`}>
@@ -731,13 +1254,33 @@ export function RoomClient({
                 token={token}
                 getCode={getCode}
               />
-            ) : (
+            ) : panel === "versions" ? (
               <VersionsPanel
                 roomSlug={slug}
                 token={token}
                 canEdit={canEdit}
                 doc={doc}
                 onRestore={restore}
+              />
+            ) : (
+              <GitPanel
+                gitState={gitState}
+                mode={mode}
+                onModeChange={changeMode}
+                canEdit={canEdit}
+                draftCode={draftCode}
+                sharedCode={sharedCode}
+                currentBranch={currentBranch}
+                hasPendingCommit={hasPendingCommit}
+                busy={gitBusy}
+                error={gitError}
+                onBranchChange={setCurrentBranch}
+                onPull={pullDraft}
+                onCommit={commitDraft}
+                onPush={pushBranch}
+                onOpenPr={openPr}
+                onReviewPr={(prId) => void reviewPr(prId)}
+                onMergePr={mergePr}
               />
             )}
           </div>

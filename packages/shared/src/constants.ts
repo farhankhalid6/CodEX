@@ -65,3 +65,15 @@ export const SHARE_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export const CHAT_MESSAGE_MAX_CHARS = 500;
 export const CHAT_KEEP_PER_ROOM = 200;
+
+export const Y_GIT_KEY = "git";
+
+export const GIT_BRANCH_MAIN = "main";
+export const GIT_MAX_COMMITS = 50;
+export const GIT_MAX_PRS = 30;
+export const GIT_MAX_NOTIFICATIONS = 50;
+export const GIT_PR_STATUSES = ["open", "merged", "closed"] as const;
+export const GIT_REVIEW_MAX_CHARS = 20_000;
+export const GIT_BRANCH_MAX_CHARS = 48;
+export const GIT_MESSAGE_MAX_CHARS = 160;
+export const GIT_DIFF_MAX_LINES = 40;
