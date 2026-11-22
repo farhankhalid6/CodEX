@@ -729,15 +729,24 @@ Browser (Monaco + Yjs client + awareness)
         shows the live Yjs document everyone else sees.
       </p>
       <p>
-        The Git panel provides Pull, Commit, Push, branch selection, Open PR, Review with AI and
-        Merge. Push publishes a committed snapshot to a branch and notifies the room. A pull request
-        proposes a feature branch against <code>main</code>. watsonx.ai reviews the diff and returns
-        only an approve/reject decision with reasons; it never edits code.
+        The Git panel provides Pull, Commit, Checkout, branch delete, Push, Open PR, Review with AI
+        and Merge. Push publishes a committed snapshot to a branch and notifies the room; pushing a
+        PR source branch refreshes its head. Branch delete keeps commit history and refuses branches
+        used by open PRs. A pull request proposes a feature branch against <code>main</code> and
+        saves the shared code as its merge base.
+      </p>
+      <p>
+        When the shared code moves on, <strong>Rebase onto shared</strong> runs a line-based
+        three-way merge and publishes the result as a new commit. Overlapping edits produce conflict
+        markers in an editor; publishing a resolution creates a new head commit. Rebases and
+        resolutions reset AI approval, so every merge is reviewed against the exact code that will
+        be merged. watsonx.ai only returns an approve/reject decision with reasons; it never writes
+        code.
       </p>
       <div class="callout">
-        <strong>Merge gate.</strong> Merge is disabled unless the PR is AI-approved and the shared
-        code still matches the PR base hash. This prevents an approved change from silently
-        overwriting newer collaboration.
+        <strong>Merge gate.</strong> Merge is disabled unless the PR is AI-approved, conflict-free
+        and the shared code still matches the PR base hash. This prevents an approved change from
+        silently overwriting newer collaboration.
       </div>
     </section>
 

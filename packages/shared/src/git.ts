@@ -10,7 +10,16 @@ import {
 
 export type GitPrStatus = (typeof GIT_PR_STATUSES)[number];
 
-export type GitNotificationKind = "commit" | "push" | "pr" | "review" | "merge";
+export type GitNotificationKind = "commit" | "push" | "pr" | "review" | "merge" | "branch";
+
+const GIT_NOTIFICATION_KINDS: GitNotificationKind[] = [
+  "commit",
+  "push",
+  "pr",
+  "review",
+  "merge",
+  "branch",
+];
 
 export interface GitDiffSummary {
   added: number;
@@ -43,6 +52,7 @@ export interface GitPullRequest {
   sourceCommitId: string;
   baseBranch: string;
   baseHash: string;
+  baseCode?: string;
   status: GitPrStatus;
   aiApproved: boolean;
   aiScore: number | null;
@@ -110,6 +120,7 @@ function isGitPullRequest(value: unknown): value is GitPullRequest {
     typeof value.sourceCommitId === "string" &&
     typeof value.baseBranch === "string" &&
     typeof value.baseHash === "string" &&
+    (value.baseCode === undefined || typeof value.baseCode === "string") &&
     GIT_PR_STATUSES.includes(value.status as GitPrStatus) &&
     typeof value.aiApproved === "boolean" &&
     (value.aiScore === null || typeof value.aiScore === "number") &&
@@ -127,7 +138,7 @@ function isGitNotification(value: unknown): value is GitNotification {
     typeof value.at === "string" &&
     typeof value.actorId === "string" &&
     typeof value.actorName === "string" &&
-    ["commit", "push", "pr", "review", "merge"].includes(value.kind as string) &&
+    GIT_NOTIFICATION_KINDS.includes(value.kind as GitNotificationKind) &&
     typeof value.message === "string"
   );
 }
@@ -271,6 +282,271 @@ export function lineDiff(before: string, after: string): GitDiffSummary {
     rows.length > GIT_DIFF_MAX_LINES ? `\n… ${rows.length - GIT_DIFF_MAX_LINES} more line(s)` : "";
 
   return { added: added.length, removed: removed.length, diff: diff + truncated };
+}
+
+export interface ThreeWayMergeResult {
+  code: string;
+  conflicts: number;
+  clean: boolean;
+}
+
+interface MergeHunk {
+  start: number;
+  end: number;
+  lines: string[];
+}
+
+interface SideHunk extends MergeHunk {
+  side: "current" | "incoming";
+}
+
+const MERGE_DIFF_CELL_LIMIT = 250_000;
+
+function mergeLines(code: string): string[] {
+  return code.length === 0 ? [] : code.split("\n");
+}
+
+function changedHunks(base: string[], target: string[]): MergeHunk[] {
+  let prefix = 0;
+  while (prefix < base.length && prefix < target.length && base[prefix] === target[prefix]) {
+    prefix += 1;
+  }
+
+  let baseEnd = base.length - 1;
+  let targetEnd = target.length - 1;
+  while (baseEnd >= prefix && targetEnd >= prefix && base[baseEnd] === target[targetEnd]) {
+    baseEnd -= 1;
+    targetEnd -= 1;
+  }
+
+  const baseMiddle = base.slice(prefix, baseEnd + 1);
+  const targetMiddle = target.slice(prefix, targetEnd + 1);
+  if (baseMiddle.length === 0 && targetMiddle.length === 0) return [];
+
+  if ((baseMiddle.length + 1) * (targetMiddle.length + 1) > MERGE_DIFF_CELL_LIMIT) {
+    return [{ start: prefix, end: baseEnd + 1, lines: targetMiddle }];
+  }
+
+  const table = lcsTable(targetMiddle, baseMiddle);
+  const hunks: MergeHunk[] = [];
+  let hunk: MergeHunk | null = null;
+  let i = 0;
+  let j = 0;
+
+  const flush = () => {
+    if (hunk) {
+      hunks.push(hunk);
+      hunk = null;
+    }
+  };
+  const ensure = () => {
+    if (!hunk) hunk = { start: prefix + j, end: prefix + j, lines: [] };
+  };
+
+  while (i < targetMiddle.length && j < baseMiddle.length) {
+    if (targetMiddle[i] === baseMiddle[j]) {
+      flush();
+      i += 1;
+      j += 1;
+    } else if (table[i + 1]![j]! >= table[i]![j + 1]!) {
+      ensure();
+      hunk!.lines.push(targetMiddle[i]!);
+      i += 1;
+    } else {
+      ensure();
+      j += 1;
+      hunk!.end = prefix + j;
+    }
+  }
+  while (i < targetMiddle.length) {
+    ensure();
+    hunk!.lines.push(targetMiddle[i]!);
+    i += 1;
+  }
+  while (j < baseMiddle.length) {
+    ensure();
+    j += 1;
+    hunk!.end = prefix + j;
+  }
+  flush();
+
+  return hunks;
+}
+
+function renderMergeSide(base: string[], start: number, end: number, hunks: MergeHunk[]): string[] {
+  const lines: string[] = [];
+  let cursor = start;
+  for (const hunk of hunks) {
+    if (hunk.start > end || hunk.end < cursor || (hunk.end === cursor && hunk.start < cursor)) {
+      continue;
+    }
+    lines.push(...base.slice(cursor, hunk.start));
+    lines.push(...hunk.lines);
+    cursor = hunk.end;
+  }
+  lines.push(...base.slice(cursor, end));
+  return lines;
+}
+
+export function mergeThreeWay(
+  base: string,
+  current: string,
+  incoming: string,
+): ThreeWayMergeResult {
+  if (current === incoming) return { code: current, conflicts: 0, clean: true };
+  if (current === base) return { code: incoming, conflicts: 0, clean: true };
+  if (incoming === base) return { code: current, conflicts: 0, clean: true };
+
+  const baseLines = mergeLines(base);
+  const hunks: SideHunk[] = [
+    ...changedHunks(baseLines, mergeLines(current)).map((hunk): SideHunk => ({
+      ...hunk,
+      side: "current",
+    })),
+    ...changedHunks(baseLines, mergeLines(incoming)).map((hunk): SideHunk => ({
+      ...hunk,
+      side: "incoming",
+    })),
+  ].sort(
+    (a, b) =>
+      a.start - b.start || a.end - b.end || (a.side === b.side ? 0 : a.side === "current" ? -1 : 1),
+  );
+
+  const output: string[] = [];
+  let cursor = 0;
+  let conflicts = 0;
+  let index = 0;
+
+  while (index < hunks.length) {
+    const cluster: SideHunk[] = [hunks[index]!];
+    let clusterEnd = hunks[index]!.end;
+    index += 1;
+    while (index < hunks.length && hunks[index]!.start < clusterEnd) {
+      cluster.push(hunks[index]!);
+      clusterEnd = Math.max(clusterEnd, hunks[index]!.end);
+      index += 1;
+    }
+
+    const clusterStart = cluster[0]!.start;
+    output.push(...baseLines.slice(cursor, clusterStart));
+
+    const currentParts = cluster.filter((hunk) => hunk.side === "current");
+    const incomingParts = cluster.filter((hunk) => hunk.side === "incoming");
+    if (currentParts.length === 0 || incomingParts.length === 0) {
+      output.push(
+        ...renderMergeSide(
+          baseLines,
+          clusterStart,
+          clusterEnd,
+          currentParts.length > 0 ? currentParts : incomingParts,
+        ),
+      );
+    } else {
+      const currentLines = renderMergeSide(baseLines, clusterStart, clusterEnd, currentParts);
+      const incomingLines = renderMergeSide(baseLines, clusterStart, clusterEnd, incomingParts);
+      if (
+        currentLines.length === incomingLines.length &&
+        currentLines.every((line, at) => line === incomingLines[at])
+      ) {
+        output.push(...currentLines);
+      } else {
+        output.push(
+          "<<<<<<< shared",
+          ...currentLines,
+          "=======",
+          ...incomingLines,
+          ">>>>>>> incoming",
+        );
+        conflicts += 1;
+      }
+    }
+    cursor = clusterEnd;
+  }
+  output.push(...baseLines.slice(cursor));
+
+  return { code: output.join("\n"), conflicts, clean: conflicts === 0 };
+}
+
+export function prBaseChanged(pr: GitPullRequest, currentCode: string): boolean {
+  if (pr.baseCode !== undefined) return pr.baseCode !== currentCode;
+  return pr.baseHash !== hashCode(currentCode);
+}
+
+export function prMergePreview(
+  pr: GitPullRequest,
+  state: GitState,
+  currentCode: string,
+): ThreeWayMergeResult | null {
+  const head = state.commits.find((commit) => commit.id === pr.sourceCommitId);
+  if (!head || typeof head.code !== "string" || typeof pr.baseCode !== "string") return null;
+  return mergeThreeWay(pr.baseCode, currentCode, head.code);
+}
+
+export function refreshPrBase(pr: GitPullRequest, currentCode: string): GitPullRequest {
+  return {
+    ...pr,
+    baseCode: currentCode,
+    baseHash: hashCode(currentCode),
+    status: "open",
+    aiApproved: false,
+    aiScore: null,
+    aiReasons: [],
+    reviewedAt: undefined,
+  };
+}
+
+export function updatePrHead(pr: GitPullRequest, headCommitId: string): GitPullRequest {
+  return {
+    ...pr,
+    sourceCommitId: headCommitId,
+    aiApproved: false,
+    aiScore: null,
+    aiReasons: [],
+    reviewedAt: undefined,
+  };
+}
+
+export function withBranchDeleted(state: GitState, branchName: string): GitState {
+  if (branchName === GIT_BRANCH_MAIN || normalizeBranchName(branchName) === GIT_BRANCH_MAIN) {
+    return state;
+  }
+  if (!Object.prototype.hasOwnProperty.call(state.branches, branchName)) return state;
+  const branches = { ...state.branches };
+  delete branches[branchName];
+  return { ...state, branches };
+}
+
+export interface GitPrRebase {
+  state: GitState;
+  pullRequest: GitPullRequest;
+  merge: ThreeWayMergeResult;
+}
+
+export function rebasePrOntoCode(
+  pr: GitPullRequest,
+  state: GitState,
+  currentCode: string,
+  makeCommit: (code: string, parentId: string) => GitCommit,
+): GitPrRebase {
+  const head = state.commits.find((commit) => commit.id === pr.sourceCommitId);
+  if (!head || typeof head.code !== "string" || typeof pr.baseCode !== "string") {
+    return { state, pullRequest: pr, merge: { code: "", conflicts: 0, clean: false } };
+  }
+
+  const merge = mergeThreeWay(pr.baseCode, currentCode, head.code);
+  if (!merge.clean) return { state, pullRequest: pr, merge };
+
+  const commit = makeCommit(merge.code, pr.sourceCommitId);
+  let next = withCommit(state, commit);
+  next = withBranch(next, {
+    name: pr.sourceBranch,
+    headCommitId: commit.id,
+    updatedAt: commit.createdAt,
+  });
+  const pullRequest = updatePrHead(refreshPrBase(pr, currentCode), commit.id);
+  next = withPullRequest(next, pullRequest);
+
+  return { state: next, pullRequest, merge };
 }
 
 export function canMergePr(pr: GitPullRequest, currentCodeHash: string): boolean {

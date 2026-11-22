@@ -249,14 +249,21 @@ The Git panel adds a small Git-like workflow over the room:
 
 - **Pull** copies the live shared code into the private draft.
 - **Commit** records a private snapshot with a message and hash.
+- **Checkout** loads an existing branch into the private draft. **Delete** removes
+  a branch while keeping its commit history; branches used by open PRs are protected.
 - **Push** publishes that snapshot to a branch and notifies the room. Pushing
-  `main` updates the shared document directly.
-- **Open PR** proposes a pushed feature branch against `main`.
+  `main` updates the shared document directly, and pushing a PR source branch
+  refreshes the PR head.
+- **Open PR** proposes a pushed feature branch against `main` and saves the shared
+  code as the merge base.
+- **Rebase onto shared** three-way merges newer shared code into the PR and
+  creates a new published commit. Conflicting edits produce a conflict editor;
+  publishing a resolution also resets AI approval.
 - **Review with AI** asks watsonx to approve or reject the diff. The model only
   returns a decision and reasons; it never edits code.
-- **Merge** is blocked unless the PR is AI-approved and the shared code still
-  matches the PR base hash. Merging writes the approved commit to the shared
-  document and notifies everyone.
+- **Merge** is blocked unless the PR is AI-approved, free of conflicts and the
+  shared code still matches the PR base hash. Merging writes the three-way merge
+  result to the shared document and notifies everyone.
 
 Branch heads, commits, pull requests and notifications are stored in the shared
 Yjs `git` map. Commit snapshots stay private until push; published commits carry

@@ -30,8 +30,14 @@ import {
   makeNotificationId,
   makePrId,
   normalizeBranchName,
+  prBaseChanged,
+  prMergePreview,
+  rebasePrOntoCode,
+  refreshPrBase,
   slugify,
+  updatePrHead,
   withBranch,
+  withBranchDeleted,
   withCommit,
   withNotification,
   withPullRequest,
@@ -187,6 +193,10 @@ function gitNotice(
     kind,
     message,
   };
+}
+
+function hasConflictMarkers(code: string): boolean {
+  return /^(<<<<<<<|=======|>>>>>>>)/m.test(code);
 }
 
 export function RoomClient({
@@ -804,6 +814,13 @@ export function RoomClient({
       headCommitId: published.id,
       updatedAt: new Date().toISOString(),
     });
+
+    for (const pr of next.pullRequests) {
+      if (pr.status === "open" && pr.sourceBranch === branchName) {
+        next = withPullRequest(next, updatePrHead(pr, published.id));
+      }
+    }
+
     next = withNotification(
       next,
       gitNotice(
@@ -857,6 +874,7 @@ export function RoomClient({
         return;
       }
 
+      const baseCode = doc.getText(Y_TEXT_KEY).toString();
       const pr: GitPullRequest = {
         id: makePrId(`${clientIdRef.current}:${branchName}:${head.id}:${Date.now()}`),
         title,
@@ -864,7 +882,8 @@ export function RoomClient({
         sourceBranch: branchName,
         sourceCommitId: head.id,
         baseBranch: GIT_BRANCH_MAIN,
-        baseHash: hashCode(doc.getText(Y_TEXT_KEY).toString()),
+        baseHash: hashCode(baseCode),
+        baseCode,
         status: "open",
         aiApproved: false,
         aiScore: null,
@@ -901,7 +920,19 @@ export function RoomClient({
         return;
       }
 
-      const before = doc.getText(Y_TEXT_KEY).toString();
+      const shared = doc.getText(Y_TEXT_KEY).toString();
+      if (prBaseChanged(pr, shared)) {
+        setGitError("Rebase this PR onto the shared code before asking AI to review it.");
+        return;
+      }
+
+      const preview = prMergePreview(pr, state, shared);
+      if (preview && !preview.clean) {
+        setGitError("Resolve the merge conflicts before asking AI to review this PR.");
+        return;
+      }
+
+      const before = pr.baseCode ?? shared;
       if (before.length > GIT_REVIEW_MAX_CHARS || head.code.length > GIT_REVIEW_MAX_CHARS) {
         setGitError(
           `AI review supports at most ${GIT_REVIEW_MAX_CHARS.toLocaleString()} characters per version.`,
@@ -942,6 +973,15 @@ export function RoomClient({
         const latest = readGitState(doc);
         const latestPr = latest.pullRequests.find((item) => item.id === prId);
         if (!latestPr || latestPr.status !== "open") return;
+
+        if (
+          latestPr.sourceCommitId !== pr.sourceCommitId ||
+          latestPr.baseHash !== pr.baseHash ||
+          prBaseChanged(latestPr, doc.getText(Y_TEXT_KEY).toString())
+        ) {
+          setGitError("This PR changed during the AI review. Review it again.");
+          return;
+        }
 
         const approved = data.approved === true;
         const score =
@@ -1006,8 +1046,15 @@ export function RoomClient({
         return;
       }
 
+      const preview = prMergePreview(pr, state, shared);
+      if (preview && !preview.clean) {
+        setGitError("Resolve the merge conflicts before merging this PR.");
+        return;
+      }
+
       const head = state.commits.find((commit) => commit.id === pr.sourceCommitId);
-      if (!head?.code) {
+      const mergedCode = preview?.code ?? head?.code;
+      if (!mergedCode) {
         setGitError("The PR code is not available for merge.");
         return;
       }
@@ -1019,7 +1066,7 @@ export function RoomClient({
         updatedAt: mergedAt,
       };
 
-      replaceText(doc.getText(Y_TEXT_KEY), head.code, "git-merge");
+      replaceText(doc.getText(Y_TEXT_KEY), mergedCode, "git-merge");
 
       let next = withBranch(state, {
         ...main,
@@ -1039,6 +1086,240 @@ export function RoomClient({
       writeGitState(doc, next, "git-merge");
       setGitError(null);
       showToast(`Merged into ${GIT_BRANCH_MAIN}`);
+    },
+    [canEdit, doc, showToast],
+  );
+
+  const checkoutBranch = useCallback(
+    (rawBranch: string) => {
+      if (!doc || !draft || !canEdit) return;
+
+      const branchName = normalizeBranchName(rawBranch);
+      const state = readGitState(doc);
+      const branch = state.branches[branchName];
+      if (!branch) {
+        setGitError(`Branch ${branchName} does not exist.`);
+        return;
+      }
+
+      let code = doc.getText(Y_TEXT_KEY).toString();
+      const pending = pendingCommits[branchName];
+      if (pending) {
+        code = pending.code;
+      } else if (branchName !== GIT_BRANCH_MAIN && branch.headCommitId) {
+        const head = state.commits.find((commit) => commit.id === branch.headCommitId);
+        if (typeof head?.code === "string") code = head.code;
+      }
+
+      draft.doc.transact(() => {
+        draft.text.delete(0, draft.text.length);
+        if (code) draft.text.insert(0, code);
+      }, "git-checkout");
+      saveDraftDoc(slug, clientIdRef.current, draft.doc);
+      setCurrentBranch(branchName);
+      setMode("draft");
+      setGitError(null);
+      showToast(`Checked out ${branchName}`);
+    },
+    [canEdit, doc, draft, pendingCommits, showToast, slug],
+  );
+
+  const deleteBranch = useCallback(
+    (rawBranch: string) => {
+      if (!doc || !canEdit) return;
+
+      const branchName = normalizeBranchName(rawBranch);
+      if (branchName === GIT_BRANCH_MAIN) {
+        setGitError("The main branch cannot be deleted.");
+        return;
+      }
+
+      const state = readGitState(doc);
+      if (!state.branches[branchName]) {
+        setGitError(`Branch ${branchName} does not exist.`);
+        return;
+      }
+
+      const branchInUse = state.pullRequests.some(
+        (pr) =>
+          pr.status === "open" && (pr.sourceBranch === branchName || pr.baseBranch === branchName),
+      );
+      if (branchInUse) {
+        setGitError("That branch is used by an open pull request.");
+        return;
+      }
+
+      let next = withBranchDeleted(state, branchName);
+      next = withNotification(
+        next,
+        gitNotice(
+          clientIdRef.current,
+          userNameRef.current || "Guest",
+          "branch",
+          `Deleted branch ${branchName}`,
+        ),
+      );
+      writeGitState(doc, next, "git-branch-delete");
+      setPendingCommits((current) => {
+        const updated = { ...current };
+        delete updated[branchName];
+        return updated;
+      });
+
+      if (currentBranch === branchName) {
+        setCurrentBranch(GIT_BRANCH_MAIN);
+        if (draft) {
+          const shared = doc.getText(Y_TEXT_KEY).toString();
+          draft.doc.transact(() => {
+            draft.text.delete(0, draft.text.length);
+            if (shared) draft.text.insert(0, shared);
+          }, "git-branch-delete-draft");
+          saveDraftDoc(slug, clientIdRef.current, draft.doc);
+          setMode("draft");
+        }
+      }
+
+      setGitError(null);
+      showToast(`Deleted ${branchName}`);
+    },
+    [canEdit, currentBranch, doc, draft, showToast, slug],
+  );
+
+  const updatePrBase = useCallback(
+    (prId: string) => {
+      if (!doc || !canEdit) return;
+
+      const state = readGitState(doc);
+      const pr = state.pullRequests.find((item) => item.id === prId);
+      if (!pr || pr.status !== "open") {
+        setGitError("That pull request is not open.");
+        return;
+      }
+
+      const shared = doc.getText(Y_TEXT_KEY).toString();
+      if (!prBaseChanged(pr, shared)) {
+        showToast("This PR is already based on the shared code");
+        return;
+      }
+
+      const actor = userNameRef.current || "Guest";
+      const rebased = rebasePrOntoCode(pr, state, shared, (code, parentId) => {
+        const at = new Date().toISOString();
+        return {
+          id: makeCommitId(`${clientIdRef.current}:${pr.id}:rebase:${at}:${Math.random()}`),
+          message: `Rebase ${pr.title} onto shared`,
+          author: actor,
+          codeHash: hashCode(code),
+          code,
+          packages: [],
+          createdAt: at,
+          parentId,
+        };
+      });
+
+      if (!rebased.merge.clean) {
+        setGitError(
+          pr.baseCode
+            ? "Rebase found conflicts. Resolve them before syncing this PR."
+            : "This PR has no saved base code. Reopen it to continue.",
+        );
+        return;
+      }
+
+      const next = withNotification(
+        rebased.state,
+        gitNotice(
+          clientIdRef.current,
+          actor,
+          "pr",
+          `Rebased PR “${pr.title}” onto the shared code`,
+        ),
+      );
+      writeGitState(doc, next, "git-pr-rebase");
+      setPendingCommits((current) => {
+        const updated = { ...current };
+        delete updated[pr.sourceBranch];
+        return updated;
+      });
+      setGitError(null);
+      showToast("PR rebased — AI review required again");
+    },
+    [canEdit, doc, showToast],
+  );
+
+  const resolvePrConflicts = useCallback(
+    (prId: string, code: string) => {
+      if (!doc || !canEdit) return;
+
+      if (!code.trim()) {
+        setGitError("The resolved code is empty.");
+        return;
+      }
+      if (hasConflictMarkers(code)) {
+        setGitError("Remove all conflict markers before publishing the resolution.");
+        return;
+      }
+      if (code.length > MAX_CODE_CHARS) {
+        setGitError(`Resolved code is limited to ${MAX_CODE_CHARS.toLocaleString()} characters.`);
+        return;
+      }
+
+      const state = readGitState(doc);
+      const pr = state.pullRequests.find((item) => item.id === prId);
+      if (!pr || pr.status !== "open") {
+        setGitError("That pull request is not open.");
+        return;
+      }
+
+      const shared = doc.getText(Y_TEXT_KEY).toString();
+      if (prBaseChanged(pr, shared)) {
+        setGitError("Rebase this PR onto the shared code before resolving conflicts.");
+        return;
+      }
+
+      const head = state.commits.find((commit) => commit.id === pr.sourceCommitId);
+      if (!head?.code) {
+        setGitError("The PR code is not available for resolution.");
+        return;
+      }
+
+      const at = new Date().toISOString();
+      const actor = userNameRef.current || "Guest";
+      const resolved: GitCommit = {
+        id: makeCommitId(`${clientIdRef.current}:${pr.id}:resolve:${at}:${Math.random()}`),
+        message: `Resolve conflicts in ${pr.title}`,
+        author: actor,
+        codeHash: hashCode(code),
+        code,
+        packages: [],
+        createdAt: at,
+        parentId: pr.sourceCommitId,
+      };
+
+      let next = withCommit(state, resolved);
+      next = withBranch(next, {
+        name: pr.sourceBranch,
+        headCommitId: resolved.id,
+        updatedAt: at,
+      });
+      next = withPullRequest(next, updatePrHead(refreshPrBase(pr, shared), resolved.id));
+      next = withNotification(
+        next,
+        gitNotice(
+          clientIdRef.current,
+          actor,
+          "pr",
+          `Published a conflict resolution for PR “${pr.title}”`,
+        ),
+      );
+      writeGitState(doc, next, "git-pr-resolve");
+      setPendingCommits((current) => {
+        const updated = { ...current };
+        delete updated[pr.sourceBranch];
+        return updated;
+      });
+      setGitError(null);
+      showToast("Resolution published — AI review required again");
     },
     [canEdit, doc, showToast],
   );
@@ -1275,10 +1556,14 @@ export function RoomClient({
                 busy={gitBusy}
                 error={gitError}
                 onBranchChange={setCurrentBranch}
+                onCheckout={checkoutBranch}
+                onDeleteBranch={deleteBranch}
                 onPull={pullDraft}
                 onCommit={commitDraft}
                 onPush={pushBranch}
                 onOpenPr={openPr}
+                onUpdatePrBase={updatePrBase}
+                onResolvePr={resolvePrConflicts}
                 onReviewPr={(prId) => void reviewPr(prId)}
                 onMergePr={mergePr}
               />

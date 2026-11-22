@@ -5,14 +5,22 @@ import {
   createRoomSchema,
   detectLanguage,
   hashCode,
+  isGitState,
   lineDiff,
   makeCommitId,
   makeNotificationId,
   makePrId,
+  mergeThreeWay,
+  prBaseChanged,
+  prMergePreview,
+  rebasePrOntoCode,
+  refreshPrBase,
   roomIdSchema,
   signRoomToken,
   slugify,
+  updatePrHead,
   verifyRoomToken,
+  withBranchDeleted,
   type GitPullRequest,
 } from "./index.js";
 
@@ -155,5 +163,300 @@ describe("git state", () => {
     expect(canMergePr(testPr({ aiApproved: false }), baseHash)).toBe(false);
     expect(canMergePr(testPr({ status: "merged" }), baseHash)).toBe(false);
     expect(canMergePr(testPr(), hashCode("changed"))).toBe(false);
+  });
+});
+
+describe("mergeThreeWay", () => {
+  it("takes the other side when one side is unchanged", () => {
+    const base = "one\ntwo\n";
+    const incoming = "one\nTWO\n";
+
+    expect(mergeThreeWay(base, base, incoming)).toEqual({
+      code: incoming,
+      conflicts: 0,
+      clean: true,
+    });
+    expect(mergeThreeWay(base, incoming, base)).toEqual({
+      code: incoming,
+      conflicts: 0,
+      clean: true,
+    });
+    expect(mergeThreeWay(base, incoming, incoming)).toEqual({
+      code: incoming,
+      conflicts: 0,
+      clean: true,
+    });
+  });
+
+  it("combines non-overlapping replacements and insertions", () => {
+    const base = "one\ntwo\nthree\nfour\n";
+    const current = "ONE\ntwo\nthree\nfour\n";
+    const incoming = "one\ntwo\nthree\nFOUR\n";
+
+    expect(mergeThreeWay(base, current, incoming)).toEqual({
+      code: "ONE\ntwo\nthree\nFOUR\n",
+      conflicts: 0,
+      clean: true,
+    });
+    expect(mergeThreeWay("a\nc\n", "a\nb\nc\n", "a\nc\nd\n").code).toBe("a\nb\nc\nd\n");
+  });
+
+  it("emits conflict markers for overlapping changes", () => {
+    const result = mergeThreeWay(
+      "one\ntwo\nthree\n",
+      "one\nCURRENT\nthree\n",
+      "one\nINCOMING\nthree\n",
+    );
+
+    expect(result.conflicts).toBe(1);
+    expect(result.clean).toBe(false);
+    expect(result.code).toBe(
+      "one\n<<<<<<< shared\nCURRENT\n=======\nINCOMING\n>>>>>>> incoming\nthree\n",
+    );
+  });
+
+  it("keeps identical overlapping changes clean", () => {
+    const result = mergeThreeWay("a\nb\nc\nd\ne\n", "A\nb\nX\nd\ne\n", "a\nb\nX\nd\nE\n");
+
+    expect(result).toEqual({ code: "A\nb\nX\nd\nE\n", conflicts: 0, clean: true });
+  });
+});
+
+describe("git pull request helpers", () => {
+  it("detects base changes from baseCode or the legacy hash", () => {
+    expect(prBaseChanged(testPr({ baseCode: "base\n" }), "base\n")).toBe(false);
+    expect(prBaseChanged(testPr({ baseCode: "base\n" }), "next\n")).toBe(true);
+
+    const legacy = testPr({ baseCode: undefined, baseHash: hashCode("base\n") });
+    expect(prBaseChanged(legacy, "base\n")).toBe(false);
+    expect(prBaseChanged(legacy, "next\n")).toBe(true);
+  });
+
+  it("resets AI review when the base is refreshed", () => {
+    const pr = testPr({
+      aiApproved: true,
+      aiScore: 92,
+      aiReasons: ["looks good"],
+      reviewedAt: "2026-01-02T00:00:00.000Z",
+    });
+
+    const refreshed = refreshPrBase(pr, "next\n");
+
+    expect(refreshed.baseCode).toBe("next\n");
+    expect(refreshed.baseHash).toBe(hashCode("next\n"));
+    expect(refreshed.status).toBe("open");
+    expect(refreshed.aiApproved).toBe(false);
+    expect(refreshed.aiScore).toBeNull();
+    expect(refreshed.aiReasons).toEqual([]);
+    expect(refreshed.reviewedAt).toBeUndefined();
+    expect(pr.aiApproved).toBe(true);
+    expect(pr.baseCode).toBeUndefined();
+  });
+
+  it("resets AI review when the head moves", () => {
+    const pr = testPr({
+      aiApproved: true,
+      aiScore: 80,
+      aiReasons: ["approved"],
+      reviewedAt: "2026-01-02T00:00:00.000Z",
+    });
+
+    const updated = updatePrHead(pr, "c_2");
+
+    expect(updated.sourceCommitId).toBe("c_2");
+    expect(updated.aiApproved).toBe(false);
+    expect(updated.aiScore).toBeNull();
+    expect(updated.aiReasons).toEqual([]);
+    expect(updated.reviewedAt).toBeUndefined();
+    expect(updated.baseHash).toBe(pr.baseHash);
+    expect(pr.sourceCommitId).toBe("c_1");
+  });
+
+  it("previews a merge against the source commit", () => {
+    const state = {
+      ...createEmptyGitState(),
+      commits: [
+        {
+          id: "c_1",
+          message: "feature",
+          author: "Ada",
+          codeHash: hashCode("feature\n"),
+          code: "feature\n",
+          packages: [],
+          createdAt: "2026-01-01T00:00:00.000Z",
+          parentId: null,
+        },
+      ],
+    };
+
+    expect(prMergePreview(testPr({ baseCode: "base\n" }), state, "base\n")).toEqual({
+      code: "feature\n",
+      conflicts: 0,
+      clean: true,
+    });
+    expect(prMergePreview(testPr(), state, "base\n")).toBeNull();
+    expect(
+      prMergePreview(testPr({ sourceCommitId: "missing", baseCode: "base\n" }), state, "base\n"),
+    ).toBeNull();
+  });
+
+  it("rebases a pull request onto the current shared code", () => {
+    const head = {
+      id: "c_1",
+      message: "feature",
+      author: "Ada",
+      codeHash: hashCode("one\nTWO\nthree\n"),
+      code: "one\nTWO\nthree\n",
+      packages: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      parentId: null,
+    };
+    const state = {
+      ...createEmptyGitState(),
+      branches: {
+        ...createEmptyGitState().branches,
+        feature: {
+          name: "feature",
+          headCommitId: head.id,
+          updatedAt: head.createdAt,
+        },
+      },
+      commits: [head],
+    };
+    const current = "one\ntwo\nTHREE\n";
+    const pr = testPr({
+      baseCode: "one\ntwo\nthree\n",
+      baseHash: hashCode("one\ntwo\nthree\n"),
+      aiApproved: true,
+      aiScore: 92,
+      aiReasons: ["looks good"],
+      reviewedAt: "2026-01-02T00:00:00.000Z",
+    });
+
+    const rebased = rebasePrOntoCode(pr, state, current, (code, parentId) => ({
+      id: "c_2",
+      message: "rebase",
+      author: "Ada",
+      codeHash: hashCode(code),
+      code,
+      packages: [],
+      createdAt: "2026-01-03T00:00:00.000Z",
+      parentId,
+    }));
+
+    expect(rebased.merge).toEqual({ code: "one\nTWO\nTHREE\n", conflicts: 0, clean: true });
+    expect(rebased.state.branches.feature?.headCommitId).toBe("c_2");
+    expect(rebased.pullRequest.sourceCommitId).toBe("c_2");
+    expect(rebased.pullRequest.baseCode).toBe(current);
+    expect(rebased.pullRequest.baseHash).toBe(hashCode(current));
+    expect(rebased.pullRequest.aiApproved).toBe(false);
+    expect(rebased.pullRequest.reviewedAt).toBeUndefined();
+    expect(rebased.state.commits[0]?.code).toBe("one\nTWO\nTHREE\n");
+  });
+
+  it("keeps a pull request unchanged when the rebase has conflicts", () => {
+    const head = {
+      id: "c_1",
+      message: "feature",
+      author: "Ada",
+      codeHash: hashCode("one\nFEATURE\nthree\n"),
+      code: "one\nFEATURE\nthree\n",
+      packages: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      parentId: null,
+    };
+    const state = { ...createEmptyGitState(), commits: [head] };
+    const pr = testPr({ baseCode: "one\ntwo\nthree\n" });
+
+    const rebased = rebasePrOntoCode(pr, state, "one\nSHARED\nthree\n", (code, parentId) => ({
+      id: "c_2",
+      message: "rebase",
+      author: "Ada",
+      codeHash: hashCode(code),
+      code,
+      packages: [],
+      createdAt: "2026-01-03T00:00:00.000Z",
+      parentId,
+    }));
+
+    expect(rebased.merge.clean).toBe(false);
+    expect(rebased.merge.conflicts).toBe(1);
+    expect(rebased.state).toBe(state);
+    expect(rebased.pullRequest).toBe(pr);
+  });
+
+  it("deletes branches without deleting commits or main", () => {
+    const commit = {
+      id: "c_1",
+      message: "feature",
+      author: "Ada",
+      codeHash: hashCode("feature\n"),
+      code: "feature\n",
+      packages: [],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      parentId: null,
+    };
+    const state = {
+      ...createEmptyGitState(),
+      branches: {
+        main: {
+          name: "main",
+          headCommitId: null,
+          updatedAt: "1970-01-01T00:00:00.000Z",
+        },
+        feature: {
+          name: "feature",
+          headCommitId: "c_1",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+      commits: [commit],
+    };
+
+    const pruned = withBranchDeleted(state, "feature");
+
+    expect(pruned.branches.feature).toBeUndefined();
+    expect(pruned.branches.main).toBeDefined();
+    expect(pruned.commits).toEqual([commit]);
+
+    const protectedState = withBranchDeleted(state, "main");
+    expect(protectedState.branches.main).toBeDefined();
+    expect(protectedState.branches.feature).toBeDefined();
+    expect(protectedState.commits).toEqual([commit]);
+  });
+});
+
+describe("git state validation", () => {
+  function testNotification(kind: string) {
+    return {
+      id: "n_1",
+      at: "2026-01-01T00:00:00.000Z",
+      actorId: "u_1",
+      actorName: "Ada",
+      kind,
+      message: "branch update",
+    };
+  }
+
+  it("accepts optional baseCode and branch notifications", () => {
+    const state = {
+      ...createEmptyGitState(),
+      pullRequests: [testPr({ baseCode: "base\n" })],
+      notifications: [testNotification("branch")],
+    };
+
+    expect(isGitState(state)).toBe(true);
+  });
+
+  it("rejects invalid baseCode and notification kinds", () => {
+    const state = {
+      ...createEmptyGitState(),
+      pullRequests: [testPr()],
+      notifications: [testNotification("commit")],
+    };
+
+    expect(isGitState(state)).toBe(true);
+    expect(isGitState({ ...state, pullRequests: [{ ...testPr(), baseCode: 42 }] })).toBe(false);
+    expect(isGitState({ ...state, notifications: [testNotification("unknown")] })).toBe(false);
   });
 });

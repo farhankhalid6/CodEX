@@ -6,10 +6,13 @@ import {
   canMergePr,
   hashCode,
   lineDiff,
+  normalizeBranchName,
+  prBaseChanged,
+  prMergePreview,
   type GitPullRequest,
   type GitState,
 } from "@codex/shared";
-import { IconCheck, IconHistory, IconLock, IconSparkles } from "@/components/icons";
+import { IconCheck, IconHistory, IconLock, IconSparkles, IconTrash } from "@/components/icons";
 
 interface Props {
   gitState: GitState;
@@ -23,10 +26,14 @@ interface Props {
   busy: string | null;
   error: string | null;
   onBranchChange: (branch: string) => void;
+  onCheckout: (branch: string) => void;
+  onDeleteBranch: (branch: string) => void;
   onPull: () => void;
   onCommit: (message: string) => void;
   onPush: () => void;
   onOpenPr: (title: string) => void;
+  onUpdatePrBase: (prId: string) => void;
+  onResolvePr: (prId: string, code: string) => void;
   onReviewPr: (prId: string) => void;
   onMergePr: (prId: string) => void;
 }
@@ -53,6 +60,10 @@ function aiLabel(pr: GitPullRequest): string {
   return "AI review pending";
 }
 
+function hasConflictMarkers(code: string): boolean {
+  return /^(<<<<<<<|=======|>>>>>>>)/m.test(code);
+}
+
 export function GitPanel({
   gitState,
   mode,
@@ -65,19 +76,25 @@ export function GitPanel({
   busy,
   error,
   onBranchChange,
+  onCheckout,
+  onDeleteBranch,
   onPull,
   onCommit,
   onPush,
   onOpenPr,
+  onUpdatePrBase,
+  onResolvePr,
   onReviewPr,
   onMergePr,
 }: Props) {
   const [commitMessage, setCommitMessage] = useState("");
   const [prTitle, setPrTitle] = useState("");
+  const [resolutions, setResolutions] = useState<Record<string, string>>({});
 
   const diff = lineDiff(sharedCode, draftCode);
   const branchNames = Object.keys(gitState.branches).sort();
-  const branch = gitState.branches[currentBranch];
+  const targetBranch = normalizeBranchName(currentBranch);
+  const branch = gitState.branches[targetBranch];
   const headCommit = branch?.headCommitId
     ? (gitState.commits.find((commit) => commit.id === branch.headCommitId) ?? null)
     : null;
@@ -85,9 +102,9 @@ export function GitPanel({
     ? headCommit.codeHash === hashCode(draftCode)
     : hashCode(draftCode) === hashCode(sharedCode);
   const openPrs = gitState.pullRequests.filter((pr) => pr.status === "open");
-  const branchNameReady = currentBranch.trim().length > 0;
-  const nonMainBranch = branchNameReady && currentBranch.trim() !== GIT_BRANCH_MAIN;
-
+  const branchInUse = openPrs.some(
+    (pr) => pr.sourceBranch === targetBranch || pr.baseBranch === targetBranch,
+  );
   const canPull = canEdit && mode === "draft" && draftCode !== sharedCode && !busy;
   const canCommit =
     canEdit &&
@@ -95,9 +112,13 @@ export function GitPanel({
     commitMessage.trim().length > 0 &&
     draftCode.trim().length > 0 &&
     !busy;
-  const canPush = canEdit && branchNameReady && hasPendingCommit && !busy;
+  const canPush = canEdit && Boolean(branch) && hasPendingCommit && !busy;
   const canOpenPr =
-    canEdit && nonMainBranch && Boolean(branch?.headCommitId) && prTitle.trim().length > 0 && !busy;
+    canEdit &&
+    targetBranch !== GIT_BRANCH_MAIN &&
+    Boolean(branch?.headCommitId) &&
+    prTitle.trim().length > 0 &&
+    !busy;
 
   return (
     <div className="flex flex-col gap-4 text-xs">
@@ -165,7 +186,7 @@ export function GitPanel({
         <div className="flex gap-3 text-[11px]">
           <span className="text-success">+{diff.added} added</span>
           <span className="text-danger">−{diff.removed} removed</span>
-          <span className="text-muted">branch: {currentBranch.trim() || "unset"}</span>
+          <span className="text-muted">branch: {targetBranch}</span>
         </div>
 
         {diff.diff ? (
@@ -224,14 +245,14 @@ export function GitPanel({
           Name
           <input
             className="input text-[12px]"
-            list="codesx-git-branches"
+            list="codex-git-branches"
             value={currentBranch}
             onChange={(event) => onBranchChange(event.target.value)}
             maxLength={48}
             placeholder="feature-branch"
             disabled={!canEdit || Boolean(busy)}
           />
-          <datalist id="codesx-git-branches">
+          <datalist id="codex-git-branches">
             {branchNames.map((name) => (
               <option key={name} value={name} />
             ))}
@@ -242,13 +263,45 @@ export function GitPanel({
             <button
               key={name}
               type="button"
-              className={`chip text-[10px] ${name === currentBranch ? "border-accent/50 text-accent" : ""}`}
-              onClick={() => onBranchChange(name)}
+              className={`chip text-[10px] ${name === targetBranch ? "border-accent/50 text-accent" : ""}`}
+              onClick={() => onCheckout(name)}
               disabled={!canEdit || Boolean(busy)}
+              title={`Checkout ${name}`}
             >
               {name}
             </button>
           ))}
+        </div>
+        <div className="flex gap-1">
+          <button
+            type="button"
+            className="btn btn-ghost flex-1 text-[10.5px]"
+            onClick={() => onCheckout(targetBranch)}
+            disabled={!canEdit || !branch || Boolean(busy)}
+            title="Load this branch into your draft"
+          >
+            Checkout
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost flex-1 text-[10.5px]"
+            onClick={() => onDeleteBranch(targetBranch)}
+            disabled={
+              !canEdit ||
+              !branch ||
+              targetBranch === GIT_BRANCH_MAIN ||
+              branchInUse ||
+              Boolean(busy)
+            }
+            title={
+              branchInUse
+                ? "Branch is used by an open pull request"
+                : "Delete this branch; commit history is kept"
+            }
+          >
+            <IconTrash width={12} height={12} />
+            Delete
+          </button>
         </div>
         <button
           type="button"
@@ -256,11 +309,11 @@ export function GitPanel({
           onClick={onPush}
           disabled={!canPush}
         >
-          Push to {currentBranch.trim() || "branch"}
+          Push to {targetBranch}
         </button>
         <p className="text-[10px] leading-relaxed text-muted">
-          Push publishes the committed code to this branch. Pushing main publishes directly; merging
-          another branch into main requires an AI approved pull request.
+          Checkout loads a branch into your draft. Push publishes the committed code; pushing main
+          publishes directly. Open pull requests keep their branches.
         </p>
       </div>
 
@@ -302,9 +355,19 @@ export function GitPanel({
           </p>
         ) : (
           openPrs.map((pr) => {
-            const mergeable = canMergePr(pr, hashCode(sharedCode));
+            const preview = prMergePreview(pr, gitState, sharedCode);
+            const baseChanged = prBaseChanged(pr, sharedCode);
+            const conflicted = Boolean(preview && !preview.clean);
             const headCommit = gitState.commits.find((commit) => commit.id === pr.sourceCommitId);
-            const canReview = Boolean(headCommit?.code) && !busy;
+            const canReview = Boolean(headCommit?.code) && !busy && !baseChanged && !conflicted;
+            const mergeable = canMergePr(pr, hashCode(sharedCode)) && !conflicted;
+            const resolution = resolutions[pr.id] ?? preview?.code ?? "";
+            const canResolve =
+              canEdit &&
+              conflicted &&
+              !busy &&
+              !hasConflictMarkers(resolution) &&
+              resolution.trim().length > 0;
 
             return (
               <div
@@ -337,14 +400,55 @@ export function GitPanel({
                   </ul>
                 ) : null}
 
-                {!mergeable && pr.aiApproved ? (
+                {conflicted && preview ? (
+                  <div className="space-y-2 rounded-lg border border-warning/30 bg-warning/5 px-2.5 py-2">
+                    <p className="text-[10px] text-warning">
+                      {preview.conflicts} merge conflict{preview.conflicts === 1 ? "" : "s"} found.
+                      Edit the preview below, then publish it as a new commit.
+                    </p>
+                    <textarea
+                      className="input min-h-28 font-mono text-[10px] leading-relaxed"
+                      value={resolution}
+                      onChange={(event) =>
+                        setResolutions((current) => ({ ...current, [pr.id]: event.target.value }))
+                      }
+                      spellCheck={false}
+                      disabled={!canEdit || Boolean(busy)}
+                      aria-label={`Resolve conflicts in ${pr.title}`}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-soft w-full text-[10.5px]"
+                      onClick={() => onResolvePr(pr.id, resolution)}
+                      disabled={!canResolve}
+                    >
+                      Publish resolution
+                    </button>
+                    <p className="text-[9.5px] leading-relaxed text-muted">
+                      Publishing a resolution resets AI approval. Review again before merging.
+                    </p>
+                  </div>
+                ) : null}
+
+                {baseChanged && !conflicted ? (
                   <p className="text-[10px] text-warning">
-                    The shared code changed since this PR opened. Pull or update the PR before
-                    merging.
+                    The shared code changed since this PR opened. Rebase onto shared before
+                    reviewing or merging.
                   </p>
                 ) : null}
 
-                <div className="flex gap-1">
+                <div className="flex flex-wrap gap-1">
+                  {baseChanged && !conflicted ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost flex-1 text-[10.5px]"
+                      onClick={() => onUpdatePrBase(pr.id)}
+                      disabled={!canEdit || !preview || Boolean(busy)}
+                      title="Merge the latest shared code into this pull request"
+                    >
+                      Rebase onto shared
+                    </button>
+                  ) : null}
                   <button
                     type="button"
                     className="btn btn-ghost flex-1 text-[10.5px]"
@@ -361,9 +465,11 @@ export function GitPanel({
                     onClick={() => onMergePr(pr.id)}
                     disabled={!canEdit || !mergeable || Boolean(busy)}
                     title={
-                      pr.aiApproved
-                        ? "Merge into the shared document"
-                        : "AI approval is required before merging"
+                      conflicted
+                        ? "Resolve conflicts before merging"
+                        : pr.aiApproved
+                          ? "Merge into the shared document"
+                          : "AI approval is required before merging"
                     }
                   >
                     <IconCheck width={12} height={12} />
