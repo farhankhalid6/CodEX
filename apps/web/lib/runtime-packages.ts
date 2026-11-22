@@ -632,7 +632,7 @@ export function planPackages(language: string, requested: string[] | undefined):
         .map((file) => file.name)
         .join(
           ", ",
-        )}. Packages come from the CodEX backend allowlist; the external Piston runner may only preinstall a subset and may ignore these manifests.`
+        )}. Packages come from the CodEX backend allowlist; a configured self-hosted runner installs the pinned versions, while fallback runners may only preinstall a subset.`
     : "";
 
   return {

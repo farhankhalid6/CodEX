@@ -515,8 +515,8 @@
           <tr>
             <td>Console</td>
             <td>
-              Run the file or selection on Piston with a 53-language catalog, allowlisted backend
-              packages, optional stdin and full compiler output.
+              Run the file or selection on a CodEX runner or Piston with a 53-language catalog,
+              allowlisted backend packages, optional stdin and full compiler output.
             </td>
           </tr>
           <tr>
@@ -541,7 +541,7 @@ Browser (Monaco + Yjs client + awareness)
    ├── HTTPS ──► Next.js web on Vercel ──► Supabase Postgres + Auth
    │                  │
    │                  ├──► watsonx.ai (Granite, streaming SSE)
-   │                  └──► Piston runner API (compile + run, free, keyless)
+   │                  └──► CodEX runner / Piston API (compile + run, free)
    │
    └── WSS ────► Realtime server on Render ──► Supabase (service role)
                      Yjs rooms, awareness, debounced saves</pre>
@@ -559,6 +559,13 @@ Browser (Monaco + Yjs client + awareness)
           <p>
             Node <code>ws</code> server speaking the standard y-websocket protocol; one Y.Doc per
             room, awareness, debounced saves.
+          </p>
+        </div>
+        <div class="card">
+          <h4>Runner · apps/runner</h4>
+          <p>
+            Piston-compatible prototype with a backend allowlist, pinned npm/pip installs and
+            disposable workspaces.
           </p>
         </div>
         <div class="card">
@@ -761,16 +768,22 @@ Browser (Monaco + Yjs client + awareness)
         seconds.
       </p>
       <p>
-        Execution is delegated to a free, keyless Piston-compatible runner API
-        (<code>RUNNER_API_URL</code>, default <code>https://emkc.org/api/v2/piston</code>). The
-        console resolves concrete runtime versions from <code>/runtimes</code> and exposes a curated
-        53-language catalog through <code>GET /api/runtimes</code>.
+        Execution uses a primary runner and a fallback. <code>RUNNER_API_URL</code> is the primary
+        Piston-compatible endpoint; <code>RUNNER_FALLBACK_URL</code> defaults to the free public
+        Piston API. When the primary lacks a language, is busy or is down, the web app retries the
+        fallback and reports which runner answered. Concrete versions come from each runner's
+        <code>/runtimes</code> endpoint, merged into <code>GET /api/runtimes</code>.
       </p>
       <p>
         Packages come from a backend allowlist. Selecting npm, pip, Maven, crates.io, Go module,
         RubyGems or other pinned packages adds manifests to the run request and shows the selected
-        versions in the result. Public Piston may preinstall only a subset of them; complete
-        install-on-run support needs a self-hosted runner later.
+        versions in the result. The self-hosted <code>apps/runner</code> prototype revalidates those
+        manifests against its own allowlist, regenerates pinned <code>package.json</code> /
+        <code>requirements.txt</code> files, installs them in a temporary workspace and removes the
+        workspace afterwards. It runs Node.js, TypeScript and shell locally, plus Python when
+        <code>python3</code> is installed; other catalog languages come from the fallback. An
+        optional shared <code>RUNNER_API_TOKEN</code> protects the endpoint and is never logged or
+        forwarded to fallback runners.
       </p>
 
       <h3>Java and the single-file runner</h3>
@@ -893,7 +906,7 @@ Browser (Monaco + Yjs client + awareness)
           <tr>
             <td><code>POST /api/run</code></td>
             <td>room token</td>
-            <td>Compile + run the file or selection on the external Piston runner.</td>
+            <td>Compile + run the file or selection on the configured runner.</td>
           </tr>
           <tr>
             <td><code>GET /api/runtimes</code></td>
@@ -1015,8 +1028,9 @@ Browser (Monaco + Yjs client + awareness)
           not ported.
         </li>
         <li>
-          The console depends on a free shared Piston runner: it can be busy, and the public
-          instance may not preinstall every allowlisted package or run long-running programs.
+          The fallback is a free shared Piston runner: it can be busy, and the public instance may
+          not preinstall every allowlisted package. The self-hosted runner is a prototype on a free
+          host with a 40-second install cap, a 10-second run cap and no persistent caches.
         </li>
         <li>
           Format is conservative: it fixes indentation but does not re-wrap long lines or split
@@ -1099,6 +1113,7 @@ Browser (Monaco + Yjs client + awareness)
       <pre>
 apps/web               Next.js 16 App Router, API routes, Monaco client
 apps/realtime          Yjs WebSocket server (ws + y-protocols)
+apps/runner            Piston-compatible runner with pinned npm/pip installs
 packages/shared        Zod schemas, languages, room tokens, constants
 jobs/cleanup           Expired rooms, old AI rows, snapshot trimming
 docs                   Project PDF, presentation deck, technical overview
@@ -1114,7 +1129,9 @@ npm run dev</pre>
       <p>
         The web app runs at <code>http://localhost:3000</code> and the realtime server at
         <code>ws://localhost:8080/ws</code> (health at <code>http://localhost:8080/health</code>).
-        Create the Supabase schema, RLS policies and service-role RPCs described in
+        Start the optional runner with <code>npm run dev:runner</code> on port 3001 and point
+        <code>RUNNER_API_URL</code> at it to install allowlisted packages locally. Create the
+        Supabase schema, RLS policies and service-role RPCs described in
         <code>docs/CodEX-tech-overview.md</code>, then set the site URL and
         <code>/auth/callback</code> redirect in Supabase Auth.
       </p>

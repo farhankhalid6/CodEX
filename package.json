@@ -12,10 +12,11 @@
     "node": ">=22"
   },
   "scripts": {
-    "build": "npm run build -w @codex/shared && npm run build -w @codex/realtime && npm run build -w @codex/web && npm run build -w @codex/cleanup",
+    "build": "npm run build -w @codex/shared && npm run build -w @codex/realtime && npm run build -w @codex/runner && npm run build -w @codex/web && npm run build -w @codex/cleanup",
     "dev": "npm run build -w @codex/shared && npm-run-all --parallel dev:web dev:realtime",
     "dev:web": "npm run dev -w @codex/web",
     "dev:realtime": "npm run dev -w @codex/realtime",
+    "dev:runner": "npm run dev -w @codex/runner",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "format": "prettier --write .",

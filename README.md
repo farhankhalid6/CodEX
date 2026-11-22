@@ -14,7 +14,7 @@ executes the whole file or just the selection in a disposable sandbox.
 Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres + Auth
    │                     │
    │                     ├──► watsonx.ai (Granite, streaming SSE)
-   │                     └──► Piston runner API (compile + run, free)
+   │                     └──► CodEX runner / Piston API (compile + run, free)
    │
    └──WSS──► Realtime server (apps/realtime) ──► Supabase (service role)
                     Yjs rooms, awareness, debounced saves
@@ -22,27 +22,28 @@ Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres 
 
 ## What is in the box
 
-| Area        | Implementation                                                                                      |
-| ----------- | --------------------------------------------------------------------------------------------------- |
-| Editor      | Monaco, 22 languages, auto-detected on paste, pretty print, light/dark themes                       |
-| Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs                                   |
-| Workspace   | Private per-user drafts, branches, commits, push, pull requests and AI-gated merges                 |
-| Presence    | Awareness names + colours, remote selections via `y-monaco`                                         |
-| Access      | Owner / editor / commentor / viewer, signed room tokens, share dialog with 30-day access links      |
-| Chat        | Session-scoped live chat over the same WebSocket, signed-in participants only                       |
-| Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`                                      |
-| Versions    | Manual snapshots, restore for every participant, newest 50 kept                                     |
-| Library     | Dashboard with server-side search, copy links, delete, fork                                         |
-| AI          | Granite chat streaming, explain / bugs / comments, read-only Monaco code blocks, never auto-applied |
-| Console     | Run file or selection on Piston: 53-language catalog, allowlisted packages, stdin and full output   |
-| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing, run rate limit                    |
-| Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup                             |
+| Area        | Implementation                                                                                       |
+| ----------- | ---------------------------------------------------------------------------------------------------- |
+| Editor      | Monaco, 22 languages, auto-detected on paste, pretty print, light/dark themes                        |
+| Realtime    | `ws` server speaking the standard y-websocket protocol, Yjs CRDTs                                    |
+| Workspace   | Private per-user drafts, branches, commits, push, pull requests and AI-gated merges                  |
+| Presence    | Awareness names + colours, remote selections via `y-monaco`                                          |
+| Access      | Owner / editor / commentor / viewer, signed room tokens, share dialog with 30-day access links       |
+| Chat        | Session-scoped live chat over the same WebSocket, signed-in participants only                        |
+| Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`                                       |
+| Versions    | Manual snapshots, restore for every participant, newest 50 kept                                      |
+| Library     | Dashboard with server-side search, copy links, delete, fork                                          |
+| AI          | Granite chat streaming, explain / bugs / comments, read-only Monaco code blocks, never auto-applied  |
+| Console     | Run file or selection on a CodEX runner or Piston: 53 languages, allowlisted packages, stdin, output |
+| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing, run rate limit                     |
+| Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup                              |
 
 ## Repository layout
 
 ```
 apps/web               Next.js 16 App Router, API routes, Monaco client
 apps/realtime          Yjs WebSocket server (ws + y-protocols)
+apps/runner            Piston-compatible runner with pinned npm/pip installs
 packages/shared        Zod schemas, languages, room tokens, constants
 jobs/cleanup           Expired rooms, old AI rows, snapshot trimming
 docs                   Project PDF, presentation deck, technical overview
@@ -122,6 +123,11 @@ npm run dev
 
 - web: <http://localhost:3000>
 - realtime: `ws://localhost:8080/ws` (health at <http://localhost:8080/health>)
+
+The optional runner is a separate service: `npm run dev:runner` starts it on
+<http://localhost:3001> with `/health`, `/runtimes` and `/execute`. Point
+`RUNNER_API_URL` at it to install allowlisted npm and pip packages locally; the
+public Piston API stays available as the fallback.
 
 Open two browser windows on the same room to see cursors and presence.
 
@@ -210,7 +216,7 @@ deployment is the free stack described above.
 | `GET /api/rooms/[slug]/snapshots/[id]/download` | room token     | Download the COS snapshot JSON                |
 | `POST /api/rooms/[slug]/fork`                   | signed in      | Copy a room into your account                 |
 | `POST /api/ai`                                  | room token     | SSE stream from watsonx                       |
-| `POST /api/run`                                 | room token     | Compile + run on the external Piston runner   |
+| `POST /api/run`                                 | room token     | Compile + run on the configured runner        |
 | `GET /api/runtimes`                             | public         | Language catalog and package allowlist        |
 | `POST /api/git/ai-review`                       | editor token   | AI approve/reject Gate for a pull request     |
 | `GET /api/health`                               | public         | Liveness + database + AI config               |
@@ -291,16 +297,22 @@ duration. Requests are authenticated with the same room token as the editor,
 limited per actor + hashed IP (10 runs/minute), capped at 100,000 source
 characters and 24,000 output characters, and time out after 25 seconds.
 
-Execution is delegated to a free, keyless Piston-compatible runner API
-(`RUNNER_API_URL`, default `https://emkc.org/api/v2/piston`). The console offers
-a curated 53-language catalog and resolves the concrete runtime version from the
-runner's `/runtimes` endpoint. `GET /api/runtimes` exposes the public catalog.
+Execution uses a primary runner and a fallback. `RUNNER_API_URL` is the primary
+Piston-compatible endpoint; `RUNNER_FALLBACK_URL` defaults to the free public
+Piston API. If the primary has no runtime for a language, is busy or is down,
+the web app retries the fallback and reports which runner answered. The console
+resolves concrete versions from each runner's `/runtimes` endpoint, and
+`GET /api/runtimes` exposes the merged catalog.
 
 Packages are managed by a backend allowlist rather than by the browser. Selecting
 npm, pip, Maven, crates.io, Go module, RubyGems or other allowlisted packages adds
 pinned manifests to the run request and shows the selected versions in the
-result. Public Piston may preinstall only a subset of those packages; full
-install-on-run support needs a self-hosted runner later.
+result. The self-hosted `apps/runner` prototype validates those manifests against
+its own allowlist, regenerates pinned `package.json` / `requirements.txt` files,
+installs them in a temporary workspace and deletes the workspace afterwards. It
+handles Node.js, TypeScript and shell locally, plus Python when `python3` is
+installed; all other catalog languages come from the fallback runner. A shared `RUNNER_API_TOKEN` can protect
+the runner, and the secret is never logged or sent to fallback endpoints.
 
 Two details worth knowing:
 
@@ -320,8 +332,8 @@ Two details worth knowing:
 - AI results are streamed into a side panel. There is no code path that applies
   model output to the document.
 - Console runs are authenticated with the room token, rate-limited, and executed
-  outside the app on the configured Piston runner. Output is returned only to
-  the requester; nothing is written to the room or to Supabase.
+  outside the app on the configured runner. Output is returned only to the
+  requester; nothing is written to the room or to Supabase.
 - AI merge review treats the proposed code as untrusted data and only returns an
   approve/reject decision. It never writes to the shared document.
 - Rate limits are enforced from `ai_requests` rows: per actor, per hashed IP and
@@ -339,10 +351,11 @@ Two details worth knowing:
 - Image uploads and password-protected rooms from the original prototype were
   intentionally not ported. Signed access links and private rooms cover the
   same teaching workflow.
-- The console depends on a free shared Piston runner: it can be busy or briefly
-  unavailable, and the public instance may not preinstall every allowlisted
-  package. Long-running or interactive programs are not supported (25-second
-  cap, no persistent process).
+- The fallback is a free shared Piston runner: it can be busy or briefly
+  unavailable, and it may not preinstall every allowlisted package. The
+  self-hosted runner is a prototype on a free host: no hardening, no persistent
+  caches and no interactive programs; it keeps a 40-second install cap, a
+  10-second run cap and a 25-second web timeout.
 - Format is intentionally conservative. It fixes indentation but does not
   re-wrap long lines, split one-liners, or restyle code the way a language
   specific formatter would.

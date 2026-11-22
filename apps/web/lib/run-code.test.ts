@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { prepareSource, runtimeFor, stripPublicTopLevelType } from "./run-code";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { prepareSource, runSource, runtimeFor, stripPublicTopLevelType } from "./run-code";
 import { RUNNER_LANGUAGES, publicRunnerLanguages, runnerLanguageFor } from "./runtime-catalog";
 import { PACKAGE_GROUPS, planPackages, publicPackageCatalog } from "./runtime-packages";
 
@@ -227,5 +227,85 @@ describe("package catalog", () => {
     expect(catalog.length).toBe(PACKAGE_GROUPS.length);
     expect(catalog[0]).not.toBe(PACKAGE_GROUPS[0]);
     expect(catalog[0]?.packages[0]).not.toBe(PACKAGE_GROUPS[0]?.packages[0]);
+  });
+});
+
+describe("runner selection", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  function jsonResponse(value: unknown): Response {
+    return new Response(JSON.stringify(value), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  }
+
+  it("sends package ids and the shared token to the managed primary", async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    vi.stubEnv("RUNNER_API_URL", "https://runner-managed.test");
+    vi.stubEnv("RUNNER_FALLBACK_URL", "https://piston-managed.test");
+    vi.stubEnv("RUNNER_API_TOKEN", "test-token");
+    vi.stubGlobal("fetch", async (input: unknown, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({ url, init });
+
+      if (url.endsWith("/runtimes")) {
+        return jsonResponse([
+          { language: "javascript", version: "22.0.0", aliases: [], runtime: "node" },
+        ]);
+      }
+
+      return jsonResponse({
+        run: { stdout: "managed", stderr: "", output: "", code: 0, signal: null },
+      });
+    });
+
+    const result = await runSource({
+      language: "javascript",
+      code: "console.log(1)",
+      packages: ["npm:lodash"],
+    });
+
+    expect(result.runner).toBe("self-hosted");
+    expect(result.stdout).toBe("managed");
+
+    const execute = requests.find((request) => request.url.endsWith("/execute"));
+    const body = JSON.parse(String(execute?.init?.body)) as { packages?: string[] };
+    expect(body.packages).toEqual(["npm:lodash"]);
+    expect((execute?.init?.headers as Record<string, string>).authorization).toBe(
+      "Bearer test-token",
+    );
+  });
+
+  it("uses the fallback when the primary lacks the language", async () => {
+    const executed: string[] = [];
+    vi.stubEnv("RUNNER_API_URL", "https://runner-fallback.test");
+    vi.stubEnv("RUNNER_FALLBACK_URL", "https://piston-fallback.test");
+    vi.stubGlobal("fetch", async (input: unknown) => {
+      const url = String(input);
+
+      if (url.endsWith("/runtimes")) {
+        if (url.includes("runner-fallback.test")) {
+          return jsonResponse([{ language: "javascript", version: "22.0.0", aliases: [] }]);
+        }
+        return jsonResponse([{ language: "java", version: "21.0.0", aliases: [] }]);
+      }
+
+      executed.push(url);
+      return jsonResponse({
+        run: { stdout: "fallback", stderr: "", output: "", code: 0, signal: null },
+      });
+    });
+
+    const result = await runSource({ language: "java", code: "class prog {}" });
+
+    expect(result.runner).toBe("piston");
+    expect(result.stdout).toBe("fallback");
+    expect(result.note).toContain("fallback runner");
+    expect(executed.length).toBe(1);
+    expect(executed[0]).toContain("piston-fallback.test");
   });
 });

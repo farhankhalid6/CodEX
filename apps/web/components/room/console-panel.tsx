@@ -310,8 +310,8 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
         </div>
 
         <p className="text-[10px] leading-relaxed text-muted">
-          Packages come from the CodEX backend allowlist. The external runner may only preinstall a
-          subset; manifests are prepared for the runner.
+          Packages come from the CodEX backend allowlist. A configured self-hosted runner installs
+          pinned versions; fallback runners may only preinstall a subset.
         </p>
       </div>
 
@@ -388,6 +388,11 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
               {result.language}
               {result.version ? ` ${result.version}` : ""}
             </span>
+            {result.runner ? (
+              <span>
+                · {result.runner === "self-hosted" ? "self-hosted runner" : "Piston runner"}
+              </span>
+            ) : null}
             {result.packages && result.packages.length > 0 ? (
               <span>
                 packages: {result.packages.map((id) => packageLabel(id) ?? id).join(", ")}
@@ -431,9 +436,8 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
       ) : null}
 
       <p className="mt-auto border-t border-line pt-3 text-[10.5px] leading-relaxed text-muted">
-        Code runs in a disposable sandbox through the external Piston runner. Packages come from the
-        CodEX backend allowlist; Piston may only preinstall a subset, and package manifests are
-        prepared for the runner. Output is only shown to you.
+        Code runs in a disposable workspace. A configured CodEX runner installs allowlisted npm and
+        pip packages; other languages use the fallback runner. Output is only shown to you.
       </p>
     </div>
   );

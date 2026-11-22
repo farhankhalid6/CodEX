@@ -68,6 +68,7 @@ The web app does not hold room state. The single Render realtime process keeps o
 | ------------------------------------- | -------------------------------------------------------- |
 | `apps/web`                            | Next.js 16 App Router UI + all `/api` route handlers     |
 | `apps/realtime`                       | Standalone `ws` server speaking the y-websocket protocol |
+| `apps/runner`                         | Piston-compatible runner with pinned npm/pip installs    |
 | `packages/shared`                     | Zod schemas, constants, languages, room JWT helpers      |
 | `jobs/cleanup`                        | One-shot maintenance job (expiry, retention, trimming)   |
 | `scripts`                             | Helper to list watsonx foundation models                 |
@@ -107,6 +108,15 @@ service-role client. One in-memory `Y.Doc` per room with:
 - `Y.Map("meta")` — room metadata
 - awareness protocol — names, colours, remote selections
 - an in-memory chat array (custom wire message, session-scoped)
+
+### Runner (`apps/runner`)
+
+Node `http` service exposing Piston-shaped `/health`, `/runtimes` and `/execute`.
+The backend allowlist is authoritative: package ids and prepared manifests are
+revalidated, canonical manifests are regenerated, and npm/pip installs happen in
+a temporary workspace that is removed after execution. Node, TypeScript and bash
+run locally, plus Python when `python3` is installed; other catalog languages stay
+on the public Piston fallback.
 
 ### Shared (`packages/shared`)
 
