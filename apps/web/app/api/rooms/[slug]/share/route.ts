@@ -16,10 +16,6 @@ interface RouteContext {
   params: Promise<{ slug: string }>;
 }
 
-/**
- * Mint a stateless, signed link for one access level. Only editors and owners
- * may hand out links, so viewers cannot escalate their own access.
- */
 export async function POST(request: Request, context: RouteContext) {
   const { slug } = await context.params;
   const room = await getRoomBySlug(slug);

@@ -116,9 +116,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
       await navigator.clipboard.writeText(display);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard may be blocked; the block is still selectable.
-    }
+    } catch {}
   }
 
   return (

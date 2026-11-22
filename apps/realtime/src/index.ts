@@ -1,7 +1,6 @@
 import { config as loadEnv } from "dotenv";
 import { fileURLToPath } from "node:url";
 
-// One .env at the repo root serves the web app, this server and the job.
 loadEnv({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";

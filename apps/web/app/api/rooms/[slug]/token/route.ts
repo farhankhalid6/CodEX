@@ -43,8 +43,6 @@ export async function POST(request: Request, context: RouteContext) {
 
   let role: RoomRole | null = null;
 
-  // Owner sessions and explicit read-only keys win. A signed share link then
-  // wins over the implicit "anyone with the public link is an editor" role.
   if (sessionRole === "owner") {
     role = "owner";
   } else if (sessionRole === "viewer") {

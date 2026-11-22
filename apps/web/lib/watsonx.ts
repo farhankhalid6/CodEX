@@ -75,13 +75,6 @@ function extractTokens(event: unknown): number {
   );
 }
 
-/**
- * Streams a completion from watsonx.ai.
- *
- * Defaults to the Chat API (`/text/chat_stream`). Set WATSONX_API_STYLE=
- * generation to use the deprecated text generation endpoint, which is removed
- * in March 2027.
- */
 export async function* streamWatsonx(
   messages: ChatMessage[],
   signal: AbortSignal,
@@ -171,8 +164,6 @@ export async function* streamWatsonx(
           if (event) {
             const text = extractText(event);
             if (text) {
-              // Chat streams send deltas. Generation streams have also been
-              // observed to send cumulative text, so handle both.
               let delta = text;
               if (emitted && text.startsWith(emitted) && text.length > emitted.length) {
                 delta = text.slice(emitted.length);

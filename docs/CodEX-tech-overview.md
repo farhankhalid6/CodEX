@@ -4,8 +4,8 @@ A short but complete guide to what CodEX is, how it is built, which APIs and
 services it uses, and how it is deployed.
 
 > **Naming:** the product is **CodEX**. Infrastructure created earlier keeps its
-> original `codeshare-*` names (Vercel project, Render service, ICR images,
-> COS bucket, Supabase project, hosts). Environment variable names are also
+> original `codeshare-*` names (Vercel project, Render service, COS bucket,
+> Supabase project, hosts). Environment variable names are also
 > unchanged — they are a contract shared by the web app, realtime server,
 > cleanup job and GitHub Actions.
 
@@ -53,8 +53,8 @@ Browser (Monaco + Yjs client)
    └── WSS ────► Render Free : Yjs WebSocket server
                     └──► Supabase via service-role RPCs (debounced saves)
 
-GitHub Actions: keepalive every 10 min • cleanup nightly • CI on push • IBM ICR images on demand
-IBM Cloud: watsonx.ai Runtime/Studio • Cloud Object Storage • Container Registry (Code Engine optional, paid)
+GitHub Actions: keepalive every 10 min • cleanup nightly • CI on push
+IBM Cloud: watsonx.ai Runtime/Studio • Cloud Object Storage
 ```
 
 The web app does not hold room state. The single Render realtime process keeps one
@@ -64,17 +64,16 @@ The web app does not hold room state. The single Render realtime process keeps o
 
 ## 3. Monorepo map
 
-| Path                                                  | What it is                                               |
-| ----------------------------------------------------- | -------------------------------------------------------- |
-| `apps/web`                                            | Next.js 16 App Router UI + all `/api` route handlers     |
-| `apps/realtime`                                       | Standalone `ws` server speaking the y-websocket protocol |
-| `packages/shared`                                     | Zod schemas, constants, languages, room JWT helpers      |
-| `supabase/migrations`                                 | Schema, RLS policies, service-role RPC functions         |
-| `jobs/cleanup`                                        | One-shot maintenance job (expiry, retention, trimming)   |
-| `scripts`                                             | Helper to list watsonx foundation models                 |
-| `deploy`                                              | Free-stack runbook and optional Code Engine runbook      |
-| `.github/workflows`                                   | CI, keepalive, cleanup, IBM image build                  |
-| `Dockerfile.*`, `render.yaml`, `apps/web/vercel.json` | Container and platform configs                           |
+| Path                                  | What it is                                               |
+| ------------------------------------- | -------------------------------------------------------- |
+| `apps/web`                            | Next.js 16 App Router UI + all `/api` route handlers     |
+| `apps/realtime`                       | Standalone `ws` server speaking the y-websocket protocol |
+| `packages/shared`                     | Zod schemas, constants, languages, room JWT helpers      |
+| `jobs/cleanup`                        | One-shot maintenance job (expiry, retention, trimming)   |
+| `scripts`                             | Helper to list watsonx foundation models                 |
+| `deploy`                              | Free-stack deployment runbook                            |
+| `.github/workflows`                   | CI, keepalive, cleanup                                   |
+| `render.yaml`, `apps/web/vercel.json` | Platform configs                                         |
 
 Root npm workspaces: `apps/*`, `packages/*`, `jobs/*`. Node 22+ required.
 
@@ -125,7 +124,8 @@ non-zero on any failure.
 
 ## 5. Data model and database security
 
-Tables in `supabase/migrations/0001_schema.sql`:
+The public repo does not ship SQL migration files. Create these tables in your
+own Supabase project:
 
 | Table         | Purpose                                                                           |
 | ------------- | --------------------------------------------------------------------------------- |
@@ -134,12 +134,12 @@ Tables in `supabase/migrations/0001_schema.sql`:
 | `snapshots`   | Saved versions with full Yjs state; cascade-deletes with the room                 |
 | `ai_requests` | Rate-limit and cost accounting: actor, hashed IP, action, tokens, status          |
 
-`0002_rls.sql` enables RLS on all four tables. Browser roles never receive
-`rooms.ydoc_state` or `rooms.read_only_slug` through PostgREST. Column grants
-restrict direct user-token access; the app normally uses the service role.
+Enable RLS on all four tables. Browser roles never receive `rooms.ydoc_state`
+or `rooms.read_only_slug` through PostgREST. Column grants restrict direct
+user-token access; the app normally uses the service role.
 
-`0003_room_state.sql` defines six `SECURITY DEFINER` RPCs, revoked from
-`public`/`anon`/`authenticated` and granted only to `service_role`:
+Define six `SECURITY DEFINER` RPCs, revoked from `public`/`anon`/`authenticated`
+and granted only to `service_role`:
 
 - `get_room_state`, `save_room_state`
 - `create_snapshot`, `get_snapshot`, `trim_room_snapshots`
@@ -263,15 +263,14 @@ Non-API pages: `/` (landing + create/join), `/login`, `/dashboard`, `/r/[slug]`,
 
 ### Free, no-card production stack
 
-| Layer           | Service                                             | Role                                 |
-| --------------- | --------------------------------------------------- | ------------------------------------ |
-| Web + API       | **Vercel Hobby** (`apps/web`, Git-linked to `main`) | Next.js serverless                   |
-| Realtime        | **Render Free** (one service)                       | Yjs WebSocket server                 |
-| Database + Auth | **Supabase Free**                                   | Postgres, magic-link auth, RLS       |
-| Automation      | **GitHub Actions**                                  | CI, keepalive, cleanup, image builds |
-| AI              | **IBM watsonx.ai**                                  | Granite inference                    |
-| Storage         | **IBM Cloud Object Storage**                        | Snapshot mirror                      |
-| Registry        | **IBM Container Registry** (`in.icr.io`)            | Built images, free                   |
+| Layer           | Service                                             | Role                           |
+| --------------- | --------------------------------------------------- | ------------------------------ |
+| Web + API       | **Vercel Hobby** (`apps/web`, Git-linked to `main`) | Next.js serverless             |
+| Realtime        | **Render Free** (one service)                       | Yjs WebSocket server           |
+| Database + Auth | **Supabase Free**                                   | Postgres, magic-link auth, RLS |
+| Automation      | **GitHub Actions**                                  | CI, keepalive, cleanup         |
+| AI              | **IBM watsonx.ai**                                  | Granite inference              |
+| Storage         | **IBM Cloud Object Storage**                        | Snapshot mirror                |
 
 Render's free instance idles after 15 minutes, so a GitHub Actions ping runs
 **every 10 minutes**. Vercel and Supabase are also kept warm by health pings.
@@ -284,25 +283,17 @@ return 401.
 
 ### GitHub Actions
 
-| Workflow         | Trigger               | Job                                                         |
-| ---------------- | --------------------- | ----------------------------------------------------------- |
-| `ci.yml`         | push to `main`, PR    | Shared build, typecheck, tests, realtime/cleanup/web builds |
-| `keepalive.yml`  | every 10 min + manual | Ping web and realtime health URLs                           |
-| `cleanup.yml`    | nightly + manual      | Expired rooms, AI retention, snapshot trimming              |
-| `ibm-images.yml` | manual                | Build and push three images to `in.icr.io/codeshare`        |
+| Workflow        | Trigger               | Job                                                         |
+| --------------- | --------------------- | ----------------------------------------------------------- |
+| `ci.yml`        | push to `main`, PR    | Shared build, typecheck, tests, realtime/cleanup/web builds |
+| `keepalive.yml` | every 10 min + manual | Ping web and realtime health URLs                           |
+| `cleanup.yml`   | nightly + manual      | Expired rooms, AI retention, snapshot trimming              |
 
 ### Containers
 
-`Dockerfile.web`, `Dockerfile.realtime`, `Dockerfile.cleanup` build the three
-images; web uses Next standalone output and bakes `NEXT_PUBLIC_*` build args.
-Images verified in ICR: `codeshare-web`, `codeshare-realtime`, `codeshare-cleanup`
-(tags `latest` and the commit SHA).
-
-### Optional, paid
-
-`deploy/code-engine.md` is a runbook for IBM Code Engine (web 0–2, realtime 1,
-cleanup job + nightly cron). It was intentionally **not deployed** because Code
-Engine requires a paid project. The free stack is the supported path.
+Dockerfiles and the IBM image workflow are no longer shipped. Historically,
+`codeshare-web`, `codeshare-realtime` and `codeshare-cleanup` were built and
+pushed to ICR, but the supported free deployment does not require images.
 
 ---
 
@@ -321,8 +312,7 @@ platform dashboards):
 - **Realtime:** `PORT`, `MAX_TEXT_CHARS`, `MAX_MESSAGE_BYTES`, `MAX_CONNS_PER_ROOM`, `ROOM_IDLE_EVICT_MS`, `SAVE_DEBOUNCE_MS`, `LOG_LEVEL`
 
 GitHub Actions secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
-`NEXT_PUBLIC_SUPABASE_ANON_KEY`, `IBM_CLOUD_API_KEY`, `IBM_CLOUD_REGION`,
-`IBM_CLOUD_RESOURCE_GROUP`, `ICR_NAMESPACE`. Variables: `WEB_HEALTH_URL`,
+`NEXT_PUBLIC_SUPABASE_ANON_KEY`. Variables: `WEB_HEALTH_URL`,
 `REALTIME_HEALTH_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SITE_URL`,
 `NEXT_PUBLIC_REALTIME_URL`.
 
@@ -337,7 +327,8 @@ GitHub Actions secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 - Production smoke test: room created; `explain` (388 tokens), `bugs` (706),
   `comments` (201) all streamed `200`; snapshot created with `cosStored: true`;
   list and download returned `200` with matching content; temp room deleted.
-- IBM image workflow run #3 succeeded in 5m 11s; three images pushed to ICR.
+- Historical: IBM image workflow run #3 succeeded in 5m 11s; three images were
+  pushed to ICR before the container files were removed from this repo.
 
 ---
 
@@ -348,4 +339,4 @@ GitHub Actions secrets: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`,
 - No image upload or password rooms in this version; chat is session-scoped and in-memory.
 - Monaco makes the editor bundle large, though workers are code-split.
 - Supabase magic-link email rate limit observed at 2 emails/hour.
-- Code Engine remains optional and paid; do not deploy it on the free stack.
+- No paid Code Engine path is included; the free stack is the supported deployment.

@@ -13,11 +13,6 @@ interface Props {
   minHeight?: number;
 }
 
-/**
- * Read-only Monaco view used for AI answers and other rendered snippets. It
- * gives the same line numbers, syntax colours and horizontal scrolling as the
- * main editor without ever writing back to the shared document.
- */
 export function CodeBlockView({ code, language, maxHeight = 640, minHeight = 54 }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<Editor | null>(null);
@@ -96,8 +91,6 @@ export function CodeBlockView({ code, language, maxHeight = 640, minHeight = 54 
       editorRef.current?.dispose();
       editorRef.current = null;
     };
-    // The editor is created once; value/language updates are handled below.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

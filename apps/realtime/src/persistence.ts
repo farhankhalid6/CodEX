@@ -19,10 +19,6 @@ interface RoomStateRow {
   expires_at: string | null;
 }
 
-/**
- * All Postgres access for the realtime server goes through two SECURITY
- * DEFINER functions so bytea never has to survive a JSON round trip.
- */
 export class RoomStore {
   constructor(private readonly supabase: SupabaseClient) {}
 

@@ -22,7 +22,6 @@ export async function POST(request: Request, context: RouteContext) {
   const source = await getRoomBySlug(slug);
   if (!source) return fail("Room not found", 404);
 
-  // Read-only links may fork; they just cannot edit the source.
   const actor = await authenticateRoomRequest(request, source);
   if (!actor) return fail("Not allowed", 403);
 

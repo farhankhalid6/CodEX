@@ -159,9 +159,7 @@ export function AiPanel({ roomSlug, language, selection, token, onSelectAll }: P
       setCopied(true);
       if (copyTimer.current) clearTimeout(copyTimer.current);
       copyTimer.current = setTimeout(() => setCopied(false), 1800);
-    } catch {
-      // Clipboard access can be denied; the text remains selectable.
-    }
+    } catch {}
   }
 
   const busy = status === "streaming";

@@ -1,7 +1,3 @@
-/**
- * Languages offered by the editor. These are Monaco language ids, so the
- * client can pass them straight to `monaco.editor.setModelLanguage`.
- */
 export const LANGUAGES = [
   "javascript",
   "typescript",
@@ -56,7 +52,6 @@ export const LANGUAGE_LABELS: Record<Language, string> = {
   plaintext: "Plain text",
 };
 
-/** File extension used by the download button (no leading dot). */
 export const FILE_EXTENSIONS: Record<Language, string> = {
   javascript: "js",
   typescript: "ts",
@@ -86,7 +81,6 @@ export function isLanguage(value: unknown): value is Language {
   return typeof value === "string" && (LANGUAGES as readonly string[]).includes(value);
 }
 
-/** Best-effort language detection for pasted snippets. */
 export function detectLanguage(code: string): Language {
   const sample = code.slice(0, 4000);
   const trimmed = sample.trim();

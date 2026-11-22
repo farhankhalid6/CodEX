@@ -71,8 +71,6 @@ export async function POST(request: Request, context: RouteContext) {
 
   if (insertError) return fail(insertError.message, 500);
 
-  // COS is optional: skip silently when unconfigured, and never fail the
-  // Supabase-backed snapshot when the mirror upload fails.
   let cosKey: string | null = null;
   try {
     cosKey = await uploadSnapshotToCos(slug, {
@@ -90,7 +88,6 @@ export async function POST(request: Request, context: RouteContext) {
     );
   }
 
-  // Keep the newest N snapshots for this room.
   const { data: extra } = await admin
     .from("snapshots")
     .select("id")

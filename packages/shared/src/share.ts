@@ -1,11 +1,6 @@
 import { SignJWT, jwtVerify } from "jose";
 import { ROOM_ACCESS_LEVELS, SHARE_TOKEN_TTL_SECONDS, type RoomAccessLevel } from "./constants.js";
 
-/**
- * Share links are stateless signed JWTs. They only carry the room and the
- * access level the owner chose; the web app exchanges them for a short-lived
- * room token when the link is opened.
- */
 export interface ShareTokenClaims {
   room: string;
   role: RoomAccessLevel;

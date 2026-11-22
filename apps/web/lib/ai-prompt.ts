@@ -49,7 +49,6 @@ export function buildPromptMessages(
   ];
 }
 
-/** Legacy /text/generation wants a single prompt string. */
 export function flattenMessages(messages: ChatMessage[]): string {
   return messages
     .map((message) => {

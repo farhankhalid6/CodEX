@@ -5,14 +5,6 @@ import * as awarenessProtocol from "y-protocols/awareness";
 import * as syncProtocol from "y-protocols/sync";
 import type { Awareness } from "y-protocols/awareness";
 
-/**
- * Wire format is the standard y-websocket protocol, so the stock
- * `y-websocket` browser provider works without a custom client.
- *
- *   0  sync       (step1 / step2 / update)
- *   1  awareness
- *   3  query awareness
- */
 export const MESSAGE_SYNC = 0;
 export const MESSAGE_AWARENESS = 1;
 export const MESSAGE_QUERY_AWARENESS = 3;
@@ -43,11 +35,6 @@ export function encodeAwareness(awareness: Awareness, clients?: number[]): Uint8
   return encoding.toUint8Array(encoder);
 }
 
-/**
- * Applies one client message. Returns an optional reply to send back to the
- * sender. Read-only connections can ask for state and broadcast presence, but
- * their document updates are dropped before they reach the shared Y.Doc.
- */
 export function handleMessage(
   doc: Y.Doc,
   awareness: Awareness,
@@ -90,7 +77,6 @@ export function handleMessage(
   return null;
 }
 
-/** True when the first two varints identify a document update, not a step1. */
 export function isDocumentUpdate(data: Uint8Array): boolean {
   if (data.length < 2) return false;
   return data[0] === MESSAGE_SYNC && data[1] !== SYNC_STEP_1;

@@ -6,7 +6,6 @@ export interface LanguagePreview {
   lines: [string, string, string];
 }
 
-/** Three-line previews used by the landing page's live code widget. */
 export const LANGUAGE_PREVIEWS: Record<Language, LanguagePreview> = {
   javascript: {
     file: "main.js",

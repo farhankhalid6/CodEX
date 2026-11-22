@@ -6,13 +6,15 @@ Open a link and you land in a Monaco editor that syncs through Yjs. Everyone get
 coloured cursors and presence, the Share dialog hands out viewer / commentor /
 editor links, signed-in participants get live session chat, saved rooms keep
 version history, and a watsonx.ai side panel can explain a selection, look for
-bugs, or suggest comments — without ever editing the document. Pretty print is
-available both in the editor and on code blocks in AI answers.
+bugs, or suggest comments — without ever editing the document. Pretty print works
+in the editor and on code blocks in AI answers, and the Run tab compiles and
+executes the whole file or just the selection in a disposable sandbox.
 
 ```
 Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres + Auth
    │                     │
-   │                     └──► watsonx.ai (Granite, streaming SSE)
+   │                     ├──► watsonx.ai (Granite, streaming SSE)
+   │                     └──► Wandbox (compile + run, free)
    │
    └──WSS──► Realtime server (apps/realtime) ──► Supabase (service role)
                     Yjs rooms, awareness, debounced saves
@@ -30,9 +32,10 @@ Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres 
 | Persistence | Anonymous rooms with expiry, saved rooms, Yjs state in `bytea`                                      |
 | Versions    | Manual snapshots, restore for every participant, newest 50 kept                                     |
 | Library     | Dashboard with server-side search, copy links, delete, fork                                         |
-| AI          | Granite chat streaming, explain / bugs / comments, fenced code with Format/Copy, never auto-applied |
-| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing                                    |
-| Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup, optional IBM ICR images    |
+| AI          | Granite chat streaming, explain / bugs / comments, read-only Monaco code blocks, never auto-applied |
+| Console     | Run file or selection on Wandbox: optional stdin, stdout/stderr, compiler output, exit code, time   |
+| Safety      | Per-user + per-IP + daily token limits, prompt-injection framing, run rate limit                    |
+| Ops         | Free Vercel + Render + Supabase stack, GitHub Actions keep-warm/cleanup                             |
 
 ## Repository layout
 
@@ -40,12 +43,19 @@ Browser ──HTTPS──► Next.js web (apps/web) ──► Supabase Postgres 
 apps/web               Next.js 16 App Router, API routes, Monaco client
 apps/realtime          Yjs WebSocket server (ws + y-protocols)
 packages/shared        Zod schemas, languages, room tokens, constants
-supabase/migrations    Schema, RLS, service-role RPCs
 jobs/cleanup           Expired rooms, old AI rows, snapshot trimming
+docs                   Project PDF, presentation deck, technical overview
 scripts                watsonx model lister
-deploy                 Free-stack and optional Code Engine runbooks
-.github/workflows      CI, keep-warm, cleanup, optional IBM image build
+deploy                 Free-stack deployment runbook
+.github/workflows      CI, keep-warm, cleanup
 ```
+
+## Documentation
+
+- [`docs/CodEX-project.pdf`](docs/CodEX-project.pdf) — short project document (what it is, how it works, how it was verified)
+- [`docs/CodEX-presentation.pptx`](docs/CodEX-presentation.pptx) — 19-slide technical walkthrough
+- [`docs/CodEX-tech-overview.md`](docs/CodEX-tech-overview.md) — long-form architecture notes
+- [`deploy/free-stack.md`](deploy/free-stack.md) — the $0 deployment runbook
 
 ## Prerequisites
 
@@ -53,7 +63,7 @@ deploy                 Free-stack and optional Code Engine runbooks
 - A Supabase project (Free tier is enough)
 - watsonx.ai credentials for the AI panel
 - No IBM Cloud paid account is needed: the default deployment uses Vercel Hobby,
-  Render Free and GitHub Actions. Docker and Code Engine are optional.
+  Render Free and GitHub Actions.
 
 ## 1. Install
 
@@ -85,18 +95,11 @@ have a WML service instance associated.
 
 ## 2. Set up Supabase
 
-Run the migrations in order, either with the Supabase CLI:
-
-```bash
-supabase link --project-ref <your-project-ref>
-supabase db push
-```
-
-or paste these files into the SQL editor:
-
-1. `supabase/migrations/0001_schema.sql` — tables, indexes, profile trigger
-2. `supabase/migrations/0002_rls.sql` — RLS policies and column grants
-3. `supabase/migrations/0003_room_state.sql` — service-role RPCs
+The public repo does not ship SQL migration files. Create the four tables, RLS
+policies and six service-role RPCs described in the
+[database security section](docs/CodEX-tech-overview.md#5-data-model-and-database-security)
+of the technical overview. State is passed to the RPCs as base64 so `bytea`
+values survive PostgREST.
 
 In **Authentication → URL Configuration**, set the site URL to
 `http://localhost:3000` for development and add
@@ -172,15 +175,13 @@ Live endpoints for this deployment:
 - Health: https://codeshare-web-kappa.vercel.app/api/health
 
 > **Branding note:** the product is now **CodEX**. Deployed infrastructure
-> identifiers created earlier — the Vercel project, Render service, image names,
-> ICR namespace, COS bucket and Supabase project — deliberately keep their
-> original `codeshare-*` names so this live deployment keeps working.
+> identifiers created earlier — the Vercel project, Render service, COS bucket
+> and Supabase project — deliberately keep their original `codeshare-*` names so
+> this live deployment keeps working.
 
-watsonx.ai and IBM COS remain part of the running app. A manual
-`.github/workflows/ibm-images.yml` can also build and push the Docker images to
-the free IBM Container Registry namespace without deploying them.
-[`deploy/code-engine.md`](deploy/code-engine.md) remains as an optional paid
-runbook for accounts that can create Code Engine projects.
+watsonx.ai and IBM COS remain part of the running app. Dockerfiles, the IBM image
+workflow and the paid Code Engine runbook are no longer shipped. The supported
+deployment is the free stack described above.
 
 ## Scripts
 
@@ -189,7 +190,7 @@ runbook for accounts that can create Code Engine projects.
 | `npm run dev`                 | Shared build + web + realtime in watch mode |
 | `npm run build`               | Build all four workspaces                   |
 | `npm run typecheck`           | TypeScript across every workspace           |
-| `npm test`                    | Unit tests (shared package)                 |
+| `npm test`                    | Unit tests (shared + web, 37 web tests)     |
 | `npm run models:list`         | Print watsonx foundation model ids          |
 | `npm run format`              | Format with Prettier                        |
 | `npm run format:check`        | Check formatting without writing            |
@@ -197,18 +198,19 @@ runbook for accounts that can create Code Engine projects.
 
 ## API surface
 
-| Route                                           | Auth           | Purpose                                       |
-| ----------------------------------------------- | -------------- | --------------------------------------------- |
-| `POST /api/rooms`                               | optional       | Create a room (anonymous rooms always expire) |
-| `GET/PATCH/DELETE /api/rooms/[slug]`            | cookie / owner | Read, rename, delete                          |
-| `POST /api/rooms/[slug]/token`                  | room access    | Mint the 2-hour room JWT (`?access=` honored) |
-| `POST /api/rooms/[slug]/share`                  | editor/owner   | Mint a 30-day signed access link              |
-| `GET/POST /api/rooms/[slug]/snapshots`          | room token     | List and create versions                      |
-| `GET /api/rooms/[slug]/snapshots/[id]`          | room token     | Fetch a version for restore                   |
-| `GET /api/rooms/[slug]/snapshots/[id]/download` | room token     | Download the COS snapshot JSON                |
-| `POST /api/rooms/[slug]/fork`                   | signed in      | Copy a room into your account                 |
-| `POST /api/ai`                                  | room token     | SSE stream from watsonx                       |
-| `GET /api/health`                               | public         | Liveness + database + AI config               |
+| Route                                           | Auth           | Purpose                                        |
+| ----------------------------------------------- | -------------- | ---------------------------------------------- |
+| `POST /api/rooms`                               | optional       | Create a room (anonymous rooms always expire)  |
+| `GET/PATCH/DELETE /api/rooms/[slug]`            | cookie / owner | Read, rename, delete                           |
+| `POST /api/rooms/[slug]/token`                  | room access    | Mint the 2-hour room JWT (`?access=` honored)  |
+| `POST /api/rooms/[slug]/share`                  | editor/owner   | Mint a 30-day signed access link               |
+| `GET/POST /api/rooms/[slug]/snapshots`          | room token     | List and create versions                       |
+| `GET /api/rooms/[slug]/snapshots/[id]`          | room token     | Fetch a version for restore                    |
+| `GET /api/rooms/[slug]/snapshots/[id]/download` | room token     | Download the COS snapshot JSON                 |
+| `POST /api/rooms/[slug]/fork`                   | signed in      | Copy a room into your account                  |
+| `POST /api/ai`                                  | room token     | SSE stream from watsonx                        |
+| `POST /api/run`                                 | room token     | Compile + run the file or selection on Wandbox |
+| `GET /api/health`                               | public         | Liveness + database + AI config                |
 
 The realtime server exposes `GET /health` and upgrades at
 `/ws/<room>?token=<room-jwt>`.
@@ -234,6 +236,39 @@ The realtime server exposes `GET /health` and upgrades at
 - When the last participant leaves, the room is saved and evicted after 15
   minutes of inactivity.
 
+## Pretty print and the run console
+
+**Format** is a conservative whitespace-only formatter (`apps/web/lib/format-code.ts`).
+It re-indents braces and brackets, keeps preprocessor directives at column 0,
+and never merges, reorders or deletes lines. Lines inside multi-line strings are
+left byte-for-byte untouched, so the result always maps back onto the original
+document. The same formatter powers the editor's Format button and the Format
+toggle on fenced code blocks in AI answers.
+
+**AI code blocks** render in a read-only Monaco instance with line numbers,
+syntax colours and horizontal scrolling. The Format button swaps between the
+model's original fence and the formatted version; Copy copies the visible text.
+No AI output can be applied to the document — there is no code path for it.
+
+**Run** (`POST /api/run`) executes the whole file or the current selection. It
+takes optional stdin and returns stdout, stderr, compiler output, exit code and
+duration. Requests are authenticated with the same room token as the editor,
+limited per actor + hashed IP (10 runs/minute), capped at 100,000 source
+characters and 24,000 output characters, and time out after 25 seconds.
+
+Execution is delegated to the free, keyless [Wandbox](https://wandbox.org)
+service, so nothing is installed in the room and no API key is required. The
+runnable languages are JavaScript, TypeScript, Python, Java, C#, C++, C, Go,
+Rust, PHP, Ruby, Swift and Bash. Two details worth knowing:
+
+- Wandbox compiles the single source field as `prog.java`. `javac` refuses a
+  top-level `public` type whose name differs from the file name, so the route
+  drops that modifier at brace depth 0 (ignoring strings, comments and text
+  blocks) and returns a `note` that the console displays. Nested `public` types
+  are untouched and behaviour is identical for a single-file program.
+- The sandbox is a shared third-party service. Treat the console as a teaching
+  aid, not a place for secrets or private data.
+
 ## Security notes
 
 - Room JWTs are scoped to one room and expire after two hours; the client
@@ -242,6 +277,9 @@ The realtime server exposes `GET /health` and upgrades at
   the model to ignore instructions inside `<user_code>`.
 - AI results are streamed into a side panel. There is no code path that applies
   model output to the document.
+- Console runs are authenticated with the room token, rate-limited, and executed
+  outside the app on Wandbox. Output is returned only to the requester; nothing
+  is written to the room or to Supabase.
 - Rate limits are enforced from `ai_requests` rows: per actor, per hashed IP and
   a daily token budget. IPs are salted hashes, never stored raw.
 - Anonymous rooms are deleted by the cleanup job after `expires_at`.
@@ -257,5 +295,11 @@ The realtime server exposes `GET /health` and upgrades at
 - Image uploads and password-protected rooms from the original prototype were
   intentionally not ported. Signed access links and private rooms cover the
   same teaching workflow.
+- The console depends on Wandbox, a free shared service: it can be busy or
+  briefly unavailable, and it does not run Kotlin. Long-running or interactive
+  programs are not supported (25-second cap, no persistent process).
+- Format is intentionally conservative. It fixes indentation but does not
+  re-wrap long lines, split one-liners, or restyle code the way a language
+  specific formatter would.
 - The editor bundle is large because Monaco ships its language services. The
   workers are code-split, so the first paint is not blocked by them.

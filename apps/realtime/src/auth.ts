@@ -7,7 +7,7 @@ export interface Principal {
   sub: string;
   role: RoomRole;
   name?: string;
-  /** Room chat is only available to signed-in participants. */
+
   signedIn: boolean;
 }
 
@@ -19,13 +19,6 @@ interface CachedUser {
 const USER_CACHE_TTL_MS = 5 * 60 * 1000;
 const USER_CACHE_MAX = 1_000;
 
-/**
- * Two kinds of credentials are accepted:
- *   1. A room token minted by the web app (covers anonymous rooms and
- *      read-only links). These already encode the role.
- *   2. A Supabase access token, for signed-in users opening a room directly.
- *      The room row decides whether they may edit.
- */
 export class Authenticator {
   private readonly userCache = new Map<string, CachedUser>();
 
@@ -46,9 +39,7 @@ export class Authenticator {
         name: claims.name,
         signedIn: claims.signedIn === true,
       };
-    } catch {
-      // Not a room token; fall through to Supabase auth.
-    }
+    } catch {}
 
     const userId = await this.resolveSupabaseUser(token);
     if (!userId) return null;

@@ -5,7 +5,7 @@ services:
     plan: free
     region: singapore
     branch: main
-    # Render sets NODE_ENV=production; TypeScript build tools are devDependencies.
+
     buildCommand: npm ci --include=dev --no-audit --no-fund && npm run build -w @codex/shared && npm run build -w @codex/realtime
     startCommand: npm run start -w @codex/realtime
     healthCheckPath: /health

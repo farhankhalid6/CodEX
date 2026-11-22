@@ -101,6 +101,6 @@ export async function checkRoomCreateLimit(ipHash: string): Promise<boolean> {
     .eq("created_ip_hash", ipHash)
     .gte("created_at", since);
 
-  if (error) return true; // fail open; the cleanup job and expiry still apply
+  if (error) return true;
   return (count ?? 0) < limit;
 }

@@ -1,15 +1,11 @@
 export const ROOM_ID_LENGTH = 9;
 
-/** Short, URL-safe room slug. Also used to validate ids coming from the wire. */
 export const ROOM_ID_PATTERN = /^[A-Za-z0-9_-]{6,64}$/;
 
-/** Hard cap for a room's text document, enforced by client and server. */
 export const MAX_CODE_CHARS = 200_000;
 
-/** Cap for a single Yjs update message. */
 export const MAX_UPDATE_BYTES = 512 * 1024;
 
-/** Snapshot state is base64 inside JSON, so allow some headroom. */
 export const MAX_SNAPSHOT_BASE64_CHARS = 4 * 1024 * 1024;
 
 export const MAX_AI_INPUT_CHARS = 8_000;
@@ -48,19 +44,14 @@ export const AI_REQUEST_RETENTION_DAYS = 90;
 
 export const DEFAULT_ROOM_TITLE = "Untitled snippet";
 
-/** `Y.Text` key used for the code inside each room document. */
 export const Y_TEXT_KEY = "content";
 
-/** `Y.Map` key used for room metadata (currently just language). */
 export const Y_META_KEY = "meta";
 
-/** Awareness field holding `{ name, color }`. */
 export const AWARENESS_USER_KEY = "user";
 
-/** `Y.Array` key holding the live room chat. */
 export const Y_CHAT_KEY = "chat";
 
-/** Access levels that can be handed out from the share dialog. */
 export const ROOM_ACCESS_LEVELS = ["viewer", "commentor", "editor"] as const;
 export type RoomAccessLevel = (typeof ROOM_ACCESS_LEVELS)[number];
 
@@ -70,7 +61,6 @@ export const ACCESS_LEVEL_LABELS: Record<RoomAccessLevel, string> = {
   editor: "Editor — can edit code",
 };
 
-/** Share links stay valid for 30 days; room tokens are still minted for 2 h. */
 export const SHARE_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export const CHAT_MESSAGE_MAX_CHARS = 500;

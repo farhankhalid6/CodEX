@@ -182,11 +182,6 @@ export function RoomClient({
     document.title = `${title} · CodEX`;
   }, [title]);
 
-  /*
-   * Connection lifecycle. The Y.Doc is created inside this effect so React's
-   * development-mode double mount (and an explicit retry) always starts from a
-   * clean document.
-   */
   useEffect(() => {
     let cancelled = false;
     let created: WebsocketProvider | null = null;
@@ -286,24 +281,17 @@ export function RoomClient({
 
         websocket.connect();
 
-        // Room tokens live for two hours. Refresh well before that; y-websocket
-        // reads `params` for every new socket, so a reconnect picks up the new
-        // token automatically.
         const refreshToken = async () => {
           try {
             const next = await mint();
             if (cancelled || !created) return;
             created.params = { ...created.params, token: next };
             setToken(next);
-          } catch {
-            // Keep the existing token; the next attempt or a reload will retry.
-          }
+          } catch {}
         };
 
         refreshTimer = setInterval(() => void refreshToken(), 90 * 60 * 1000);
 
-        // Background tabs may have their timers throttled past the token TTL.
-        // Refresh shortly after the user returns if the last mint is getting old.
         const onVisible = () => {
           if (document.visibilityState === "visible" && Date.now() - lastMintAt > 60 * 60 * 1000) {
             void refreshToken();
@@ -331,7 +319,6 @@ export function RoomClient({
     };
   }, [attempt, slug, displayName, viewKey, shareToken]);
 
-  /* Language is shared through the room's Y.Map, not through the URL. */
   useEffect(() => {
     if (!doc) return;
 
@@ -341,7 +328,6 @@ export function RoomClient({
       const value = meta.get("language");
       if (isLanguage(value)) setLanguage(value);
 
-      // A deliberate local picker change wins over future auto-detection.
       if (transaction.origin === MANUAL_LANGUAGE_ORIGIN) {
         languageLockedRef.current = true;
       }
@@ -359,7 +345,6 @@ export function RoomClient({
     return () => meta.unobserve(apply);
   }, [doc, canEdit, initial]);
 
-  /* Character count, size cap, and best-effort language detection on edits. */
   useEffect(() => {
     if (!doc) return;
 
@@ -395,7 +380,6 @@ export function RoomClient({
     return () => text.unobserve(update);
   }, [doc, canEdit]);
 
-  /* Bind Monaco's model to the shared Y.Text once both are available. */
   useEffect(() => {
     if (!doc || !provider || !editor) return;
 
@@ -405,7 +389,6 @@ export function RoomClient({
     let disposed = false;
     let binding: { destroy(): void } | null = null;
 
-    // y-monaco touches Monaco/window at module evaluation, so keep it out of SSR.
     void import("y-monaco")
       .then(({ MonacoBinding }) => {
         if (disposed) return;

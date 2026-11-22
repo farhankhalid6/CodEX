@@ -4,18 +4,16 @@ export type RoomRole = "owner" | "editor" | "commentor" | "viewer";
 
 export const ROOM_ROLES: readonly RoomRole[] = ["owner", "editor", "commentor", "viewer"];
 
-/** Roles that may change the shared code. */
 export function canEditRole(role: RoomRole): boolean {
   return role === "owner" || role === "editor";
 }
 
 export interface RoomTokenClaims {
-  /** Stable identifier for this participant (auth uid or random guest id). */
   sub: string;
   room: string;
   role: RoomRole;
   name?: string;
-  /** True when the token came from a signed-in Supabase session. */
+
   signedIn?: boolean;
 }
 

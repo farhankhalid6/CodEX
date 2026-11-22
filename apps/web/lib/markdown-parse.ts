@@ -1,9 +1,3 @@
-/**
- * Tiny, dependency-free Markdown parser for AI answers. It intentionally
- * supports the subset the model is asked to produce: headings, paragraphs,
- * lists, quotes, fenced/indented code, rules and GitHub-style tables.
- */
-
 export type Align = "left" | "center" | "right";
 
 export type Block =
@@ -15,10 +9,6 @@ export type Block =
   | { kind: "quote"; text: string }
   | { kind: "rule" };
 
-/**
- * Some models put an entire Markdown table on one line. Split the header,
- * separator and rows apart so the table renderer can pick them up.
- */
 function normalizeInlineTables(markdown: string): string {
   const output: string[] = [];
 
@@ -34,7 +24,7 @@ function normalizeInlineTables(markdown: string): string {
     if (separator >= 0) {
       const head = fixed.slice(0, separator);
       let tail = fixed.slice(separator);
-      // Rows after the separator usually start with a step number.
+
       tail = tail.replace(/\|\s*(?=\d+\s*\|\s*(?:\*\*|[A-Za-z`]))/g, "|\n");
       fixed = head + tail;
     }
@@ -103,7 +93,6 @@ export function parseMarkdown(markdown: string): Block[] {
       continue;
     }
 
-    // Fenced code ---------------------------------------------------------
     const fence = /^\s*(```|~~~)\s*([\w+#.-]*)\s*$/.exec(line);
     if (fence) {
       const marker = fence[1] ?? "```";
@@ -115,13 +104,12 @@ export function parseMarkdown(markdown: string): Block[] {
         codeLines.push(lines[index] ?? "");
         index += 1;
       }
-      index += 1; // closing fence (or end of input)
+      index += 1;
 
       blocks.push({ kind: "code", language, code: dedent(codeLines.join("\n")) });
       continue;
     }
 
-    // Indented code -------------------------------------------------------
     if (/^( {4}|\t)\S/.test(line)) {
       const codeLines: string[] = [];
       while (index < lines.length && /^( {4}|\t)/.test(lines[index] ?? "")) {
@@ -132,7 +120,6 @@ export function parseMarkdown(markdown: string): Block[] {
       continue;
     }
 
-    // Heading -------------------------------------------------------------
     const heading = /^\s*(#{1,4})\s+(.*)$/.exec(line);
     if (heading) {
       blocks.push({
@@ -144,7 +131,6 @@ export function parseMarkdown(markdown: string): Block[] {
       continue;
     }
 
-    // Table ---------------------------------------------------------------
     if (
       line.includes("|") &&
       index + 1 < lines.length &&
@@ -166,14 +152,12 @@ export function parseMarkdown(markdown: string): Block[] {
       continue;
     }
 
-    // Horizontal rule -----------------------------------------------------
     if (/^\s*([-*_])\1{2,}\s*$/.test(line)) {
       blocks.push({ kind: "rule" });
       index += 1;
       continue;
     }
 
-    // Blockquote ----------------------------------------------------------
     if (/^\s*>\s?/.test(line)) {
       const quote: string[] = [];
       while (index < lines.length && /^\s*>\s?/.test(lines[index] ?? "")) {
@@ -184,7 +168,6 @@ export function parseMarkdown(markdown: string): Block[] {
       continue;
     }
 
-    // List ----------------------------------------------------------------
     const bullet = /^\s*[-*+]\s+(.*)$/.exec(line);
     const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
 
@@ -206,7 +189,6 @@ export function parseMarkdown(markdown: string): Block[] {
       continue;
     }
 
-    // Paragraph -----------------------------------------------------------
     const paragraph: string[] = [];
     while (index < lines.length) {
       const current = lines[index] ?? "";

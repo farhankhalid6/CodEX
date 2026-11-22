@@ -110,9 +110,7 @@ export async function POST(request: Request) {
       } finally {
         try {
           controller.close();
-        } catch {
-          // already closed by the client
-        }
+        } catch {}
       }
     },
   });

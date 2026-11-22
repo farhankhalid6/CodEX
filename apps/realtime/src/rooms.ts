@@ -48,7 +48,7 @@ export interface Room {
   meta: Y.Map<unknown>;
   awareness: Awareness;
   conns: Map<WebSocket, ConnInfo>;
-  /** Session-scoped chat; kept in memory and cleared when the room is evicted. */
+
   chat: ChatEntry[];
   expiresAt: number | null;
   dirty: boolean;
@@ -144,7 +144,7 @@ export class RoomManager {
     const text = doc.getText(Y_TEXT_KEY);
     const meta = doc.getMap(Y_META_KEY);
     const awareness = new Awareness(doc);
-    awareness.setLocalState(null); // the server is not a participant
+    awareness.setLocalState(null);
 
     if (stored.state) {
       Y.applyUpdate(doc, stored.state, "load");
@@ -258,8 +258,6 @@ export class RoomManager {
         return;
       }
 
-      // Chat is session-scoped and works for every role, but only signed-in
-      // participants may post. It never touches the shared Y.Doc.
       if (isChatMessage(bytes)) {
         const payload = decodeChat(bytes);
         if (payload?.kind !== "message") return;

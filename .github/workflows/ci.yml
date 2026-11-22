@@ -11,8 +11,7 @@ concurrency:
 
 env:
   NEXT_TELEMETRY_DISABLED: "1"
-  # Build-time placeholders. Nothing connects to these during `next build`;
-  # the real values come from the platform at runtime.
+
   NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co"
   NEXT_PUBLIC_SUPABASE_ANON_KEY: "ci-anon-key"
   SUPABASE_SERVICE_ROLE_KEY: "ci-service-role-key"

@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * List the foundation models your watsonx.ai space/project can call.
- *
- *   npm run models:list
- *   npm run models:list -- --json
- *   npm run models:list -- --query granite
- *
- * Reads the root .env, exchanges WATSONX_API_KEY for an IAM token, and queries
- * the foundation_model_specs endpoint. No project id is required for the list.
- */
 
 import { config as loadEnv } from "dotenv";
 import { fileURLToPath } from "node:url";

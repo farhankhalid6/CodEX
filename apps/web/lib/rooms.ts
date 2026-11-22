@@ -45,13 +45,6 @@ export function isExpired(room: Pick<RoomRow, "expires_at">): boolean {
   return room.expires_at !== null && new Date(room.expires_at).getTime() < Date.now();
 }
 
-/**
- * The single place that decides who may do what.
- *
- *   owner   - signed-in owner
- *   editor  - anyone with the link, if the room is public-link
- *   viewer  - holder of the read-only slug
- */
 export function resolveAccess(
   room: Pick<RoomRow, "owner_id" | "visibility" | "read_only_slug" | "expires_at">,
   userId: string | null,
@@ -65,8 +58,6 @@ export function resolveAccess(
 
   if (userId && room.owner_id === userId) return "owner";
 
-  // A supplied view key must identify the read-only link. Never fall back to
-  // public-link editor access with a wrong or tampered key.
   if (viewKey) return null;
 
   if (room.visibility === "public-link") return "editor";

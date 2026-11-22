@@ -25,11 +25,10 @@ cause a cold start (about one minute); y-websocket reconnects automatically.
 
 The free stack still uses IBM where an always-free IBM plan can do the job:
 
-| IBM service                  | Role                                             |
-| ---------------------------- | ------------------------------------------------ |
-| watsonx.ai Runtime + Studio  | AI explainer inference (`WATSONX_SPACE_ID`)      |
-| IBM Cloud Object Storage     | Snapshot mirror and authenticated downloads      |
-| IBM Cloud Container Registry | Optional image store for the three Docker images |
+| IBM service                 | Role                                        |
+| --------------------------- | ------------------------------------------- |
+| watsonx.ai Runtime + Studio | AI explainer inference (`WATSONX_SPACE_ID`) |
+| IBM Cloud Object Storage    | Snapshot mirror and authenticated downloads |
 
 Code Engine is not available on a trial account, and IBM Cloud Functions is no
 longer in IBM's always-free catalog, so neither can host the running app. Using
@@ -42,8 +41,9 @@ Push `main` to GitHub. The repo contains no secrets. A public repo keeps GitHub
 Actions completely unlimited; a private repo also fits within the free 2,000
 minutes/month because the keep-warm job is short.
 
-Apply the three Supabase migrations in order (`supabase/migrations/0001…0003`)
-to your existing Supabase project.
+Create the schema, RLS policies and service-role RPCs in your Supabase project
+as described in `docs/CodEX-tech-overview.md`. SQL migration files are not
+shipped in this public repo.
 
 ## 2. Deploy the realtime service on Render
 
@@ -149,16 +149,8 @@ The keep-warm and cleanup workflows need these repository settings:
 `.github/workflows/cleanup.yml` runs the cleanup job daily at 03:00 UTC and can
 also be started manually.
 
-`.github/workflows/ibm-images.yml` is optional and manual only. It builds the
-three Docker images and pushes them to your existing ICR namespace using the
-free Container Registry Lite plan, so the IBM artifacts remain available if you
-later move to a billable Code Engine account. It needs these extra repository
-secrets: `IBM_CLOUD_API_KEY`, `IBM_CLOUD_REGION`, `IBM_CLOUD_RESOURCE_GROUP` and
-`ICR_NAMESPACE`. The web image also uses the same `NEXT_PUBLIC_*` variables and
-`NEXT_PUBLIC_SUPABASE_ANON_KEY` secret listed above. If your IBM Cloud CLI is
-still logged in with the wrong identity, restore access first with
-`ibmcloud login --sso` using the original university IBMid, or ask the account
-owner to add the Gmail IBMid as an IAM collaborator.
+Dockerfiles, the IBM image workflow and the paid Code Engine runbook are not
+shipped in this public repo. The free-stack deployment above does not need them.
 
 ## 6. Verify
 
@@ -189,6 +181,5 @@ AI action and a snapshot download.
 
 Code Engine cannot create a project on a trial IBM Cloud account; it requires a
 paid/billable account. IBM Cloud Functions is not in the current always-free
-catalog either, so it cannot replace the GitHub Actions jobs. The paid Code
-Engine runbook is kept in [`code-engine.md`](code-engine.md) for cases where a
-billable account is available.
+catalog either, so it cannot replace the GitHub Actions jobs. No paid Code Engine
+path is included in this repository.

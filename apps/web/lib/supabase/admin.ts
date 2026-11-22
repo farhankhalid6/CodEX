@@ -3,7 +3,6 @@ import { env } from "@/lib/env";
 
 let cached: SupabaseClient | null = null;
 
-/** Service-role client. Server only. Never import this from a client component. */
 export function supabaseAdmin(): SupabaseClient {
   if (cached) return cached;
 

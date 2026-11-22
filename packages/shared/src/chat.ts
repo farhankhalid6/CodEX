@@ -2,7 +2,6 @@ import { CHAT_KEEP_PER_ROOM, CHAT_MESSAGE_MAX_CHARS } from "./constants.js";
 import * as decoding from "lib0/decoding";
 import * as encoding from "lib0/encoding";
 
-/** Custom y-websocket message type for room chat. */
 export const MESSAGE_CHAT = 4;
 
 export interface ChatEntry {

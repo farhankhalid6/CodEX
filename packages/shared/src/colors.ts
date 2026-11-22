@@ -1,6 +1,5 @@
 import { PRESENCE_COLORS } from "./constants.js";
 
-/** Small, stable string hash (FNV-1a). */
 export function hashString(value: string): number {
   let hash = 0x811c9dc5;
   for (let i = 0; i < value.length; i += 1) {

@@ -73,7 +73,6 @@ export function loadConfig(): Config {
 }
 
 export function originAllowed(origin: string | undefined, config: Config): boolean {
-  // Non-browser clients (scripts, load tests) send no Origin header.
   if (!origin) return true;
   if (config.allowedOrigins.length === 0) return config.nodeEnv !== "production";
   return config.allowedOrigins.includes(origin);

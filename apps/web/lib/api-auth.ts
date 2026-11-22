@@ -4,16 +4,11 @@ import { env } from "@/lib/env";
 import { resolveAccess, type RoomRow } from "@/lib/rooms";
 
 export interface RoomActor {
-  /** Guest id from the room token, or the Supabase user id. */
   sub: string;
   role: RoomRole;
   userId: string | null;
 }
 
-/**
- * Accepts either a room token (anonymous rooms, read-only links) or a Supabase
- * access token / session cookie. Always returns the effective role for the room.
- */
 export async function authenticateRoomRequest(
   request: Request,
   room: Pick<RoomRow, "id" | "owner_id" | "visibility" | "read_only_slug" | "expires_at">,
@@ -28,9 +23,7 @@ export async function authenticateRoomRequest(
       if (claims.room === room.id) {
         return { sub: claims.sub, role: claims.role, userId: null };
       }
-    } catch {
-      // Not a room token; try it as a Supabase token below.
-    }
+    } catch {}
 
     const user = await getUserFromBearer(token);
     if (user) {

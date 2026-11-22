@@ -52,10 +52,6 @@ function defineThemes(monaco: MonacoModule): void {
   });
 }
 
-/**
- * Loads Monaco once per page and makes sure the workers and CodEX themes are
- * registered before any editor is created. Safe to call from many components.
- */
 export function loadMonaco(): Promise<MonacoModule> {
   if (!loading) {
     loading = import("monaco-editor").then((monaco) => {

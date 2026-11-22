@@ -1,6 +1,3 @@
-// Server-only IBM COS helper. Never import this module from a Client Component:
-// it reads credentials from process.env.
-
 import type { S3 } from "ibm-cos-sdk";
 
 const COS_ENV_KEYS = [
@@ -34,7 +31,6 @@ function configuredValue(name: (typeof COS_ENV_KEYS)[number]): string | null {
   return value ? value : null;
 }
 
-/** True only when every COS variable is present, so local dev can skip mirroring. */
 export function isCosConfigured(): boolean {
   return COS_ENV_KEYS.every((name) => configuredValue(name) !== null);
 }
@@ -53,8 +49,6 @@ function cosConfig(): CosConfig | null {
 async function getClient(config: CosConfig): Promise<S3> {
   if (!clientPromise) {
     clientPromise = import("ibm-cos-sdk").then(({ S3: S3Client }) => {
-      // COS_REGION is part of the configured credential set; the endpoint already
-      // selects the region, so the SDK does not need a separate region option.
       return new S3Client({
         endpoint: config.endpoint,
         apiKeyId: config.apiKeyId,
@@ -65,7 +59,6 @@ async function getClient(config: CosConfig): Promise<S3> {
   return clientPromise;
 }
 
-/** Object key used for both mirroring and downloads. */
 export function snapshotObjectKey(roomSlug: string, snapshotId: string): string {
   return `rooms/${encodeURIComponent(roomSlug)}/${encodeURIComponent(snapshotId)}.json`;
 }
@@ -81,11 +74,6 @@ function isMissingObject(error: unknown): boolean {
   );
 }
 
-/**
- * Mirrors one snapshot as JSON. Returns the object key when stored, or null when
- * COS is not configured (local/dev). Throws on configured-but-failing uploads so
- * callers can log and continue without failing the Supabase write.
- */
 export async function uploadSnapshotToCos(
   roomSlug: string,
   payload: SnapshotPayload,
@@ -107,7 +95,6 @@ export async function uploadSnapshotToCos(
   return key;
 }
 
-/** Fetches the raw JSON object, or null when COS is unconfigured/object missing. */
 export async function fetchSnapshotFromCos(
   roomSlug: string,
   snapshotId: string,

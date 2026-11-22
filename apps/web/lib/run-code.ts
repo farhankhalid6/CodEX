@@ -1,10 +1,4 @@
-/**
- * Language mapping for the optional console. Execution is delegated to the
- * free, keyless Wandbox compiler service (https://wandbox.org).
- */
-
 export interface RunRuntime {
-  /** Wandbox compiler id. */
   id: string;
   label: string;
   version: string;
@@ -57,7 +51,6 @@ interface JavaScanState {
   textBlock: boolean;
 }
 
-/** Net `{`/`}` change on one line, ignoring comments, strings and text blocks. */
 function scanJavaBraces(line: string, state: JavaScanState): number {
   let delta = 0;
 
@@ -117,12 +110,6 @@ function scanJavaBraces(line: string, state: JavaScanState): number {
 const JAVA_TOP_LEVEL_PUBLIC =
   /^(\s*)public(\s+)((?:final\s+|abstract\s+|sealed\s+|non-sealed\s+|strictfp\s+|static\s+)*)(class|interface|enum|record)\s+([A-Za-z_$][\w$]*)/;
 
-/**
- * The runner always compiles the single source field as `prog.java`, and javac
- * refuses a top-level `public` type whose name differs from the file name. The
- * `public` modifier means nothing for a single-file program, so drop it and let
- * the class keep its real name.
- */
 export function stripPublicTopLevelType(source: string): string {
   const lines = source.replace(/\r\n?/g, "\n").split("\n");
   const state: JavaScanState = { blockComment: false, textBlock: false };
@@ -133,7 +120,7 @@ export function stripPublicTopLevelType(source: string): string {
 
     if (depth === 0 && !state.blockComment && !state.textBlock) {
       const match = JAVA_TOP_LEVEL_PUBLIC.exec(line);
-      // A type already called `prog` matches the file name, so leave it alone.
+
       if (match && match[5] !== "prog") {
         const modifiers = match[3] ?? "";
         const keyword = match[4] ?? "";
@@ -170,7 +157,6 @@ export function prepareSource(language: string, code: string): PreparedSource {
 
 const buckets = new Map<string, number[]>();
 
-/** Best-effort in-process limiter; Wandbox also rate-limits upstream. */
 export function allowRun(key: string, limit = 10, windowMs = 60_000): boolean {
   const now = Date.now();
 

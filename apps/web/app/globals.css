@@ -2,10 +2,6 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ---------------------------------------------------------------------------
-   Palette: dark by default, `.light` on <html> flips the tokens.
-   Values are carried over from the original Share Code Live client.
---------------------------------------------------------------------------- */
 :root {
   --bg: #07070a;
   --bg-elevated: #0d0d12;
@@ -23,7 +19,6 @@
   --editor-bg: #0b0b0f;
   --editor-line: #16161d;
 
-  /* Landing-page studio palette (dark is the default). */
   --studio-bg: #11131b;
   --studio-surface-lowest: #0c0e16;
   --studio-surface-low: #1a1b23;
@@ -59,7 +54,6 @@
   --editor-bg: #ffffff;
   --editor-line: #f2f2f6;
 
-  /* Landing-page studio palette in light mode. */
   --studio-bg: #faf8ff;
   --studio-surface-lowest: #ffffff;
   --studio-surface-low: #f3f2fe;
@@ -282,7 +276,6 @@
   }
 }
 
-/* Monaco tweaks ------------------------------------------------------------ */
 .monaco-editor,
 .monaco-editor .margin,
 .monaco-editor-background {
@@ -295,8 +288,6 @@
   box-shadow: none !important;
 }
 
-/* y-monaco remote selections/carets. y-monaco sets inline colours on the
-   caret; these rules only provide a sensible fallback. */
 .yRemoteSelection {
   background-color: color-mix(in srgb, var(--accent) 22%, transparent);
 }

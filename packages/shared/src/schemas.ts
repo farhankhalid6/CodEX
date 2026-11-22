@@ -24,7 +24,7 @@ export const createRoomSchema = z.object({
   title: z.string().trim().min(1).max(120).default(DEFAULT_ROOM_TITLE),
   language: languageSchema.default(DEFAULT_LANGUAGE),
   visibility: visibilitySchema.default("public-link"),
-  /** `null` means "never expires" and is only allowed for signed-in users. */
+
   expiresInDays: z.number().int().min(1).max(90).nullable().default(7),
   displayName: z.string().trim().min(1).max(40).optional(),
 });

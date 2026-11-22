@@ -42,8 +42,6 @@ export default async function RoomPage({ params, searchParams }: PageProps) {
   let role: RoomRole | null = sessionRole;
   let effectiveShareToken: string | null = null;
 
-  // Owner sessions and read-only keys take precedence. Otherwise a valid
-  // signed share link decides the access level for this visitor.
   if (sessionRole !== "owner" && sessionRole !== "viewer" && shareToken) {
     try {
       const claims = await verifyShareToken(env("ROOM_TOKEN_SECRET"), shareToken);
@@ -51,9 +49,7 @@ export default async function RoomPage({ params, searchParams }: PageProps) {
         role = claims.role;
         effectiveShareToken = shareToken;
       }
-    } catch {
-      // Invalid or expired links fall back to the implicit role, if any.
-    }
+    } catch {}
   }
 
   if (!role) {

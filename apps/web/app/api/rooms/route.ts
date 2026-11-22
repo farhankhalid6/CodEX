@@ -25,7 +25,6 @@ export async function POST(request: Request) {
   const user = await getCurrentUser();
   const displayName = await displayNameFor(user);
 
-  // Anonymous rooms always expire and are always link-accessible.
   const expiresInDays = user ? input.expiresInDays : (input.expiresInDays ?? 7);
   const expiresAt =
     expiresInDays === null

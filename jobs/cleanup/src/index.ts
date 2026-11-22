@@ -1,7 +1,6 @@
 import { config as loadEnv } from "dotenv";
 import { fileURLToPath } from "node:url";
 
-// Same root .env as the web app and the realtime server.
 loadEnv({ path: fileURLToPath(new URL("../../../.env", import.meta.url)) });
 
 import { createClient, type PostgrestError } from "@supabase/supabase-js";
@@ -71,7 +70,6 @@ async function main(): Promise<void> {
     durationMs: 0,
   };
 
-  // 1. Expired rooms (anonymous and any signed-in room with an expiry).
   const expired = await supabase
     .from("rooms")
     .select("id", { count: "exact", head: true })
@@ -100,7 +98,6 @@ async function main(): Promise<void> {
     }
   }
 
-  // 2. AI request audit rows past their retention window.
   const oldAi = await supabase
     .from("ai_requests")
     .select("id", { count: "exact", head: true })
@@ -127,7 +124,6 @@ async function main(): Promise<void> {
     }
   }
 
-  // 3. Keep only the newest N snapshots per room.
   if (!dryRun) {
     const trimmed = await supabase.rpc("trim_room_snapshots", { p_keep: keepSnapshots });
 
@@ -139,7 +135,6 @@ async function main(): Promise<void> {
     }
   }
 
-  // 4. A cheap database ping so a broken deployment fails loudly.
   const ping = await supabase.from("rooms").select("id", { head: true, count: "exact" }).limit(1);
   summary.database = !ping.error;
   if (ping.error) {

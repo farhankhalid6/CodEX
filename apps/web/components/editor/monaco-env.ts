@@ -1,8 +1,3 @@
-/**
- * Monaco needs a worker per language service. Next bundles these through
- * `new Worker(new URL(..., import.meta.url))`, which both webpack and Turbopack
- * understand.
- */
 export function configureMonacoEnvironment(): void {
   if (typeof window === "undefined") return;
 

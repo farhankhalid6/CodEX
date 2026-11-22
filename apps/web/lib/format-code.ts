@@ -1,15 +1,3 @@
-/**
- * Conservative pretty-printer used by the editor's Format button and by the
- * "Format" action on AI code blocks.
- *
- * Invariants:
- * - Only whitespace changes. No token, line or comment is reordered.
- * - The number of lines never shrinks; blank lines are preserved (max two in a
- *   row) so the result always maps back onto the original document.
- * - Lines inside a multi-line string (for example a JS template literal) are
- *   left byte-for-byte untouched.
- */
-
 const LANGUAGE_ALIASES: Record<string, string> = {
   js: "javascript",
   jsx: "javascript",
@@ -55,7 +43,6 @@ function normalizeLanguage(language: string): string {
   return LANGUAGE_ALIASES[value] ?? value;
 }
 
-/** Count braces and brackets on one line, ignoring strings and comments. */
 function scanLine(line: string, state: ScanState): { braces: number; parens: number } {
   let braces = 0;
   let parens = 0;
@@ -110,7 +97,6 @@ function formatBraces(lines: string[]): string {
   let blankRun = 0;
 
   for (const rawLine of lines) {
-    // Never rewrite the inside of a multi-line string or template literal.
     if (state.quote) {
       output.push(rawLine);
       scanLine(rawLine, state);
@@ -129,7 +115,6 @@ function formatBraces(lines: string[]): string {
 
     const inBlockComment = state.blockComment;
 
-    // Preprocessor directives live in column zero by convention.
     if (!inBlockComment && trimmed.startsWith("#")) {
       output.push(trimmed);
       continue;
@@ -160,16 +145,12 @@ export function formatCode(source: string, language: string): string {
   if (id === "json") {
     try {
       return `${JSON.stringify(JSON.parse(normalized), null, 2)}\n`;
-    } catch {
-      // Malformed JSON: fall through to the conservative text formatter.
-    }
+    } catch {}
   }
 
   const lines = normalized.split("\n");
 
   if (!BRACE_LANGUAGES.has(id)) {
-    // Python, YAML, Markdown, SQL, HTML and friends use indentation as
-    // syntax. Keep it exactly as written and only clean the trailing edges.
     return lines.map((line) => line.replace(/[ \t]+$/g, "")).join("\n");
   }
 
