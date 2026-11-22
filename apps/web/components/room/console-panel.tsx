@@ -22,6 +22,7 @@ interface RunResponse {
   compileOutput?: string;
   language?: string;
   version?: string;
+  note?: string;
   error?: string;
 }
 
@@ -219,6 +220,12 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
             <span>·</span>
             <span>{result.elapsedMs} ms</span>
           </div>
+
+          {result.note ? (
+            <p className="rounded-lg border border-line bg-panel2/50 px-2.5 py-2 text-[11px] leading-relaxed text-muted">
+              {result.note}
+            </p>
+          ) : null}
 
           {result.compileOutput ? (
             <div>

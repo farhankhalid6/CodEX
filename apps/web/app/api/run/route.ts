@@ -2,7 +2,7 @@ import { z } from "zod";
 import { authenticateRoomRequest } from "@/lib/api-auth";
 import { clientIp, fail, hashIp, json, parseJson } from "@/lib/http";
 import { getRoomBySlug } from "@/lib/room-queries";
-import { MAX_RUN_CHARS, allowRun, runtimeFor, truncate } from "@/lib/run-code";
+import { MAX_RUN_CHARS, allowRun, prepareSource, runtimeFor, truncate } from "@/lib/run-code";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,6 +50,7 @@ export async function POST(request: Request) {
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25_000);
+  const prepared = prepareSource(input.language, input.code);
 
   try {
     const response = await fetch("https://wandbox.org/api/compile.json", {
@@ -61,7 +62,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         compiler: runtime.id,
-        code: input.code,
+        code: prepared.code,
         stdin: input.stdin ?? "",
       }),
       signal: controller.signal,
@@ -99,6 +100,7 @@ export async function POST(request: Request) {
       compileOutput,
       language: runtime.label,
       version: runtime.version,
+      note: prepared.note,
     });
   } catch (error) {
     const aborted = error instanceof Error && error.name === "AbortError";
