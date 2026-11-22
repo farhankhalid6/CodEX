@@ -19,6 +19,7 @@ import {
   Y_META_KEY,
   Y_TEXT_KEY,
   canMergePr,
+  cherryPickCommit,
   colorForId,
   createEmptyGitState,
   detectLanguage,
@@ -775,6 +776,7 @@ export function RoomClient({
         packages: [],
         createdAt: at,
         parentId,
+        branch: branchName,
       };
 
       let next = withCommit(state, commit);
@@ -807,7 +809,7 @@ export function RoomClient({
     }
 
     const state = readGitState(doc);
-    const published: GitCommit = { ...pending.commit, code: pending.code };
+    const published: GitCommit = { ...pending.commit, branch: branchName, code: pending.code };
     let next = withCommit(state, published);
     next = withBranch(next, {
       name: branchName,
@@ -1214,6 +1216,7 @@ export function RoomClient({
           packages: [],
           createdAt: at,
           parentId,
+          branch: pr.sourceBranch,
         };
       });
 
@@ -1294,6 +1297,7 @@ export function RoomClient({
         packages: [],
         createdAt: at,
         parentId: pr.sourceCommitId,
+        branch: pr.sourceBranch,
       };
 
       let next = withCommit(state, resolved);
@@ -1322,6 +1326,73 @@ export function RoomClient({
       showToast("Resolution published — AI review required again");
     },
     [canEdit, doc, showToast],
+  );
+
+  const cherryPick = useCallback(
+    (commitId: string) => {
+      if (!doc || !draft || !canEdit) return;
+
+      const branchName = normalizeBranchName(currentBranch);
+      if (pendingCommits[branchName]) {
+        setGitError("Commit or push the pending branch change before cherry-picking.");
+        return;
+      }
+
+      const state = readGitState(doc);
+      const source = state.commits.find((commit) => commit.id === commitId);
+      const sourceCode = source?.code;
+      if (!source || typeof sourceCode !== "string") {
+        setGitError("Only published commits can be cherry-picked.");
+        return;
+      }
+
+      const actor = userNameRef.current || "Guest";
+      const at = new Date().toISOString();
+      const picked = cherryPickCommit(
+        state,
+        source,
+        branchName,
+        state.branches[branchName]?.headCommitId ?? null,
+        (code, parentId) => ({
+          id: makeCommitId(`${clientIdRef.current}:${commitId}:cherry:${at}:${Math.random()}`),
+          message: `Cherry-pick: ${source.message}`,
+          author: actor,
+          codeHash: hashCode(code),
+          code,
+          packages: [...source.packages],
+          createdAt: at,
+          parentId,
+          branch: branchName,
+        }),
+      );
+
+      if (!picked) return;
+
+      const next = withNotification(
+        picked.state,
+        gitNotice(
+          clientIdRef.current,
+          actor,
+          "commit",
+          `Cherry-picked “${source.message}” into ${branchName}`,
+        ),
+      );
+      writeGitState(doc, next, "git-cherry-pick");
+      setPendingCommits((current) => ({
+        ...current,
+        [branchName]: { commit: picked.commit, code: sourceCode },
+      }));
+
+      draft.doc.transact(() => {
+        draft.text.delete(0, draft.text.length);
+        if (sourceCode) draft.text.insert(0, sourceCode);
+      }, "git-cherry-pick");
+      saveDraftDoc(slug, clientIdRef.current, draft.doc);
+      setMode("draft");
+      setGitError(null);
+      showToast("Cherry-picked into draft — push to publish");
+    },
+    [canEdit, currentBranch, doc, draft, pendingCommits, showToast, slug],
   );
 
   const activeBranch = normalizeBranchName(currentBranch);
@@ -1552,6 +1623,11 @@ export function RoomClient({
                 draftCode={draftCode}
                 sharedCode={sharedCode}
                 currentBranch={currentBranch}
+                currentCommitId={
+                  pendingCommits[activeBranch]?.commit.id ??
+                  gitState.branches[activeBranch]?.headCommitId ??
+                  null
+                }
                 hasPendingCommit={hasPendingCommit}
                 busy={gitBusy}
                 error={gitError}
@@ -1561,6 +1637,7 @@ export function RoomClient({
                 onPull={pullDraft}
                 onCommit={commitDraft}
                 onPush={pushBranch}
+                onCherryPick={cherryPick}
                 onOpenPr={openPr}
                 onUpdatePrBase={updatePrBase}
                 onResolvePr={resolvePrConflicts}

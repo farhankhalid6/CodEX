@@ -35,6 +35,7 @@ export interface GitCommit {
   packages: string[];
   createdAt: string;
   parentId: string | null;
+  branch?: string;
   code?: string;
 }
 
@@ -97,6 +98,7 @@ function isGitCommit(value: unknown): value is GitCommit {
     isStringArray(value.packages) &&
     typeof value.createdAt === "string" &&
     (value.parentId === null || typeof value.parentId === "string") &&
+    (value.branch === undefined || typeof value.branch === "string") &&
     (value.code === undefined || typeof value.code === "string")
   );
 }
@@ -514,6 +516,25 @@ export function withBranchDeleted(state: GitState, branchName: string): GitState
   const branches = { ...state.branches };
   delete branches[branchName];
   return { ...state, branches };
+}
+
+export interface GitCherryPick {
+  state: GitState;
+  commit: GitCommit;
+}
+
+export function cherryPickCommit(
+  state: GitState,
+  source: GitCommit,
+  branchName: string,
+  parentId: string | null,
+  makeCommit: (code: string, parentId: string | null) => GitCommit,
+): GitCherryPick | null {
+  if (typeof source.code !== "string") return null;
+
+  const commit = makeCommit(source.code, parentId);
+  const next = withCommit(state, commit);
+  return { state: next, commit };
 }
 
 export interface GitPrRebase {

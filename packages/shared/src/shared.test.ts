@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canMergePr,
+  cherryPickCommit,
   createEmptyGitState,
   createRoomSchema,
   detectLanguage,
@@ -144,6 +145,43 @@ describe("git state", () => {
     expect(makePrId("seed")).toBe(makePrId("seed"));
     expect(makeNotificationId("seed")).toBe(makeNotificationId("seed"));
     expect(makeCommitId("seed")).not.toBe(makePrId("seed"));
+  });
+
+  it("cherry-picks a published commit without moving the branch head", () => {
+    const source = {
+      id: "c_1",
+      message: "feature",
+      author: "Ada",
+      codeHash: hashCode("feature\n"),
+      code: "feature\n",
+      packages: ["npm:lodash"],
+      createdAt: "2026-01-01T00:00:00.000Z",
+      parentId: null,
+      branch: "feature",
+    };
+    const state = { ...createEmptyGitState(), commits: [source] };
+
+    const picked = cherryPickCommit(state, source, "main", null, (code, parentId) => ({
+      id: "c_2",
+      message: `Cherry-pick: ${source.message}`,
+      author: "Grace",
+      codeHash: hashCode(code),
+      code,
+      packages: source.packages,
+      createdAt: "2026-01-02T00:00:00.000Z",
+      parentId,
+      branch: "main",
+    }));
+
+    expect(picked?.commit.id).toBe("c_2");
+    expect(picked?.commit.parentId).toBeNull();
+    expect(picked?.commit.code).toBe("feature\n");
+    expect(picked?.commit.branch).toBe("main");
+    expect(picked?.state.commits[0]?.id).toBe("c_2");
+    expect(picked?.state.branches.main.headCommitId).toBeNull();
+    expect(
+      cherryPickCommit(state, { ...source, code: undefined }, "main", null, () => source),
+    ).toBe(null);
   });
 
   it("counts added and removed lines", () => {

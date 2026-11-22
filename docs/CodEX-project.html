@@ -729,11 +729,12 @@ Browser (Monaco + Yjs client + awareness)
         shows the live Yjs document everyone else sees.
       </p>
       <p>
-        The Git panel provides Pull, Commit, Checkout, branch delete, Push, Open PR, Review with AI
-        and Merge. Push publishes a committed snapshot to a branch and notifies the room; pushing a
-        PR source branch refreshes its head. Branch delete keeps commit history and refuses branches
-        used by open PRs. A pull request proposes a feature branch against <code>main</code> and
-        saves the shared code as its merge base.
+        The Git panel provides Pull, Commit, Checkout, branch delete, Cherry-pick, Push, Open PR,
+        Review with AI and Merge. Cherry-pick copies a published commit into the current branch as a
+        new local commit. Push publishes a committed snapshot to a branch and notifies the room;
+        pushing a PR source branch refreshes its head. Branch delete keeps commit history and
+        refuses branches used by open PRs. A pull request proposes a feature branch against
+        <code>main</code> and saves the shared code as its merge base.
       </p>
       <p>
         When the shared code moves on, <strong>Rebase onto shared</strong> runs a line-based

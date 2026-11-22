@@ -251,6 +251,8 @@ The Git panel adds a small Git-like workflow over the room:
 - **Commit** records a private snapshot with a message and hash.
 - **Checkout** loads an existing branch into the private draft. **Delete** removes
   a branch while keeping its commit history; branches used by open PRs are protected.
+- **Cherry-pick** copies a published commit into the current branch as a new local
+  commit. Push it when you are ready to publish.
 - **Push** publishes that snapshot to a branch and notifies the room. Pushing
   `main` updates the shared document directly, and pushing a PR source branch
   refreshes the PR head.

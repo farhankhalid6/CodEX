@@ -12,7 +12,14 @@ import {
   type GitPullRequest,
   type GitState,
 } from "@codex/shared";
-import { IconCheck, IconHistory, IconLock, IconSparkles, IconTrash } from "@/components/icons";
+import {
+  IconCheck,
+  IconCopy,
+  IconHistory,
+  IconLock,
+  IconSparkles,
+  IconTrash,
+} from "@/components/icons";
 
 interface Props {
   gitState: GitState;
@@ -22,6 +29,7 @@ interface Props {
   draftCode: string;
   sharedCode: string;
   currentBranch: string;
+  currentCommitId: string | null;
   hasPendingCommit: boolean;
   busy: string | null;
   error: string | null;
@@ -31,6 +39,7 @@ interface Props {
   onPull: () => void;
   onCommit: (message: string) => void;
   onPush: () => void;
+  onCherryPick: (commitId: string) => void;
   onOpenPr: (title: string) => void;
   onUpdatePrBase: (prId: string) => void;
   onResolvePr: (prId: string, code: string) => void;
@@ -72,6 +81,7 @@ export function GitPanel({
   draftCode,
   sharedCode,
   currentBranch,
+  currentCommitId,
   hasPendingCommit,
   busy,
   error,
@@ -81,6 +91,7 @@ export function GitPanel({
   onPull,
   onCommit,
   onPush,
+  onCherryPick,
   onOpenPr,
   onUpdatePrBase,
   onResolvePr,
@@ -509,15 +520,43 @@ export function GitPanel({
           <p className="text-[10.5px] text-muted">No commits yet.</p>
         ) : (
           <div className="space-y-1.5">
-            {gitState.commits.slice(0, 12).map((commit) => (
-              <div key={commit.id} className="rounded-lg border border-line bg-panel px-2.5 py-2">
-                <p className="truncate text-[10.5px] font-medium">{commit.message}</p>
-                <p className="mt-0.5 text-[9.5px] text-muted">
-                  {shortId(commit.id)} · {commit.author} · {formatDate(commit.createdAt)}
-                  {commit.code ? " · published" : " · local only"}
-                </p>
-              </div>
-            ))}
+            {gitState.commits.slice(0, 12).map((commit) => {
+              const canCherryPick =
+                canEdit &&
+                !hasPendingCommit &&
+                !busy &&
+                typeof commit.code === "string" &&
+                commit.id !== currentCommitId;
+
+              return (
+                <div key={commit.id} className="rounded-lg border border-line bg-panel px-2.5 py-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[10.5px] font-medium">{commit.message}</p>
+                      <p className="mt-0.5 text-[9.5px] text-muted">
+                        {shortId(commit.id)} · {commit.author} · {formatDate(commit.createdAt)}
+                        {commit.branch ? ` · ${commit.branch}` : ""}
+                        {commit.code ? " · published" : " · local only"}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost shrink-0 px-2 py-1 text-[9.5px]"
+                      onClick={() => onCherryPick(commit.id)}
+                      disabled={!canCherryPick}
+                      title={
+                        hasPendingCommit
+                          ? "Commit or push the pending branch change first"
+                          : "Copy this commit into the current branch"
+                      }
+                    >
+                      <IconCopy width={11} height={11} />
+                      Cherry-pick
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
