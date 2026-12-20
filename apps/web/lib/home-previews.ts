@@ -131,6 +131,6 @@ export const LANGUAGE_PREVIEWS: Record<Language, LanguagePreview> = {
   plaintext: {
     file: "notes.txt",
     extension: ".txt",
-    lines: ["Session: CX-94F2", "Host: Team NullYex", "Status: Ready for collaborators"],
+    lines: ["Session: CX-94F2", "By: Farhan Khalid", "Status: Ready for collaborators"],
   },
 };

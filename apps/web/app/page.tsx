@@ -15,7 +15,7 @@ export default async function HomePage() {
 
       <footer className="border-t border-studio-outline-variant bg-studio-surface-lowest">
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-2 px-4 py-4 text-xs text-studio-muted sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <span>CodEX · Crafted by Team NullYex</span>
+          <span>CodEX · by Farhan Khalid</span>
           <span className="font-studio-mono text-[11px]">Real-time code rooms · 22 languages</span>
         </div>
       </footer>

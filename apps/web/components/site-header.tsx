@@ -17,7 +17,7 @@ export function SiteHeader({ username }: Props) {
           <span className="flex items-center gap-2">
             <span className="font-display text-lg text-studio-fg">CodEX</span>
             <span className="hidden font-studio-mono text-[11px] text-studio-muted sm:inline">
-              by Team NullYex
+              by Farhan Khalid
             </span>
           </span>
         </Link>
