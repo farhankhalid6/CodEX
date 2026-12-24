@@ -5,7 +5,7 @@ import {
   signShareToken,
 } from "@codex/shared";
 import { authenticateRoomRequest } from "@/lib/api-auth";
-import { env } from "@/lib/env";
+import { env, siteUrl } from "@/lib/env";
 import { fail, json, parseJson } from "@/lib/http";
 import { getRoomBySlug } from "@/lib/room-queries";
 
@@ -35,7 +35,7 @@ export async function POST(request: Request, context: RouteContext) {
     role: parsed.data.access,
   });
 
-  const origin = new URL(request.url).origin;
+  const origin = siteUrl();
   return json({
     ok: true,
     url: `${origin}/r/${room.id}?access=${encodeURIComponent(token)}`,

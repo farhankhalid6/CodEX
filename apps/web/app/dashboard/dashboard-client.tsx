@@ -14,6 +14,7 @@ import {
   IconTrash,
   IconX,
 } from "@/components/icons";
+import { withBasePath } from "@/lib/base-path";
 import type { RoomListItem } from "@/lib/room-queries";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -99,7 +100,7 @@ export function DashboardClient({ rooms, query, username, email }: Props) {
     setError(null);
 
     try {
-      const response = await fetch(`/api/rooms/${encodeURIComponent(room.id)}`, {
+      const response = await fetch(withBasePath(`/api/rooms/${encodeURIComponent(room.id)}`), {
         method: "DELETE",
       });
 
@@ -249,7 +250,10 @@ export function DashboardClient({ rooms, query, username, email }: Props) {
                       type="button"
                       className="icon-btn size-8"
                       onClick={() =>
-                        void copy(`${window.location.origin}/r/${room.id}`, `${room.id}:edit`)
+                        void copy(
+                          `${window.location.origin}${withBasePath(`/r/${room.id}`)}`,
+                          `${room.id}:edit`,
+                        )
                       }
                       title={copied === `${room.id}:edit` ? "Copied" : "Copy edit link"}
                       aria-label="Copy edit link"
@@ -262,7 +266,7 @@ export function DashboardClient({ rooms, query, username, email }: Props) {
                       className="icon-btn size-8"
                       onClick={() =>
                         void copy(
-                          `${window.location.origin}/r/${room.id}?view=${room.read_only_slug}`,
+                          `${window.location.origin}${withBasePath(`/r/${room.id}`)}?view=${room.read_only_slug}`,
                           `${room.id}:view`,
                         )
                       }

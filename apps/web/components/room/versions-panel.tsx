@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import * as Y from "yjs";
 import { Y_TEXT_KEY } from "@codex/shared";
 import { IconHistory, IconPlus } from "@/components/icons";
+import { withBasePath } from "@/lib/base-path";
 import { bytesToBase64 } from "@/lib/base64";
 
 interface Props {
@@ -56,10 +57,13 @@ export function VersionsPanel({ roomSlug, token, canEdit, doc, onRestore }: Prop
     setError(null);
 
     try {
-      const response = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/snapshots`, {
-        headers: { authorization: `Bearer ${token}` },
-        cache: "no-store",
-      });
+      const response = await fetch(
+        withBasePath(`/api/rooms/${encodeURIComponent(roomSlug)}/snapshots`),
+        {
+          headers: { authorization: `Bearer ${token}` },
+          cache: "no-store",
+        },
+      );
 
       const data = (await response.json().catch(() => ({}))) as {
         snapshots?: SnapshotSummary[];
@@ -92,18 +96,21 @@ export function VersionsPanel({ roomSlug, token, canEdit, doc, onRestore }: Prop
 
     try {
       const text = doc.getText(Y_TEXT_KEY);
-      const response = await fetch(`/api/rooms/${encodeURIComponent(roomSlug)}/snapshots`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          authorization: `Bearer ${token}`,
+      const response = await fetch(
+        withBasePath(`/api/rooms/${encodeURIComponent(roomSlug)}/snapshots`),
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            label: label.trim() || undefined,
+            contentText: text.toString(),
+            stateBase64: bytesToBase64(Y.encodeStateAsUpdate(doc)),
+          }),
         },
-        body: JSON.stringify({
-          label: label.trim() || undefined,
-          contentText: text.toString(),
-          stateBase64: bytesToBase64(Y.encodeStateAsUpdate(doc)),
-        }),
-      });
+      );
 
       const data = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) throw new Error(data.error ?? "Could not save the version");
@@ -131,7 +138,7 @@ export function VersionsPanel({ roomSlug, token, canEdit, doc, onRestore }: Prop
 
     try {
       const response = await fetch(
-        `/api/rooms/${encodeURIComponent(roomSlug)}/snapshots/${snapshot.id}`,
+        withBasePath(`/api/rooms/${encodeURIComponent(roomSlug)}/snapshots/${snapshot.id}`),
         {
           headers: { authorization: `Bearer ${token}` },
           cache: "no-store",

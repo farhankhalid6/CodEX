@@ -18,6 +18,7 @@ import {
   IconTerminal,
 } from "@/components/icons";
 import { getDisplayName, setDisplayName } from "@/lib/client-storage";
+import { withBasePath } from "@/lib/base-path";
 
 interface Props {
   signedIn: boolean;
@@ -117,7 +118,7 @@ export function CreateRoomForm({ signedIn, defaultName, language, onLanguageChan
     if (displayName) setDisplayName(displayName);
 
     try {
-      const response = await fetch("/api/rooms", {
+      const response = await fetch(withBasePath("/api/rooms"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({

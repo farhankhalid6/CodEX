@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ACCESS_LEVEL_LABELS, ROOM_ACCESS_LEVELS, type RoomAccessLevel } from "@codex/shared";
+import { withBasePath } from "@/lib/base-path";
 import { IconCheck, IconChevronDown, IconCopy, IconLink, IconX } from "@/components/icons";
 
 interface Props {
@@ -29,7 +30,7 @@ export function ShareDialog({ open, onClose, slug, token, onCopied }: Props) {
       setCopied(false);
 
       try {
-        const response = await fetch(`/api/rooms/${encodeURIComponent(slug)}/share`, {
+        const response = await fetch(withBasePath(`/api/rooms/${encodeURIComponent(slug)}/share`), {
           method: "POST",
           headers: {
             "content-type": "application/json",

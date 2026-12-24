@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type KeyboardEvent } from "react";
+import { withBasePath } from "@/lib/base-path";
 import { IconPlay, IconTerminal, IconTrash } from "@/components/icons";
 import {
   RUNNER_LANGUAGES,
@@ -75,7 +76,9 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
 
     void (async () => {
       try {
-        const response = await fetch("/api/runtimes", { headers: { accept: "application/json" } });
+        const response = await fetch(withBasePath("/api/runtimes"), {
+          headers: { accept: "application/json" },
+        });
         if (!response.ok) return;
 
         const data = (await response.json()) as CatalogResponse;
@@ -156,7 +159,7 @@ export function ConsolePanel({ roomSlug, language, selection, token, getCode }: 
     const started = performance.now();
 
     try {
-      const response = await fetch("/api/run", {
+      const response = await fetch(withBasePath("/api/run"), {
         method: "POST",
         headers: {
           "content-type": "application/json",

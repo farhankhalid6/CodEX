@@ -82,6 +82,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=
 ROOM_TOKEN_SECRET=            # openssl rand -base64 48
 NEXT_PUBLIC_SITE_URL=http://localhost:3000
+NEXT_PUBLIC_BASE_PATH=        # optional sub-path, e.g. /codex; leave empty for root
 NEXT_PUBLIC_REALTIME_URL=ws://localhost:8080/ws
 REALTIME_ALLOWED_ORIGINS=http://localhost:3000
 WATSONX_API_KEY=

@@ -17,7 +17,7 @@ export default async function LoginPage({
   if (user) redirect("/dashboard");
 
   const { next } = await searchParams;
-  const safeNext = next && next.startsWith("/") ? next : "/dashboard";
+  const safeNext = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
 
   return (
     <div className="flex min-h-dvh flex-col">

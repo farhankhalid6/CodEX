@@ -69,6 +69,7 @@ import { ConsolePanel } from "@/components/room/console-panel";
 import { GitPanel } from "@/components/room/git-panel";
 import { ShareDialog } from "@/components/room/share-dialog";
 import { VersionsPanel } from "@/components/room/versions-panel";
+import { withBasePath } from "@/lib/base-path";
 import { getClientId, getDisplayName, setDisplayName } from "@/lib/client-storage";
 import { loadDraftDoc, saveDraftDoc } from "@/lib/draft-doc";
 import { formatCode } from "@/lib/format-code";
@@ -291,7 +292,7 @@ export function RoomClient({
     setUserName(name);
 
     const mint = async (): Promise<string> => {
-      const response = await fetch(`/api/rooms/${encodeURIComponent(slug)}/token`, {
+      const response = await fetch(withBasePath(`/api/rooms/${encodeURIComponent(slug)}/token`), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -629,7 +630,7 @@ export function RoomClient({
     if (!next || next === title) return;
 
     try {
-      const response = await fetch(`/api/rooms/${encodeURIComponent(slug)}`, {
+      const response = await fetch(withBasePath(`/api/rooms/${encodeURIComponent(slug)}`), {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ title: next }),
@@ -946,7 +947,7 @@ export function RoomClient({
       setGitError(null);
 
       try {
-        const response = await fetch("/api/git/ai-review", {
+        const response = await fetch(withBasePath("/api/git/ai-review"), {
           method: "POST",
           headers: {
             "content-type": "application/json",

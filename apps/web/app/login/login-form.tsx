@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { withBasePath } from "@/lib/base-path";
 import { IconArrowRight, IconCheck } from "@/components/icons";
 import { supabaseBrowser } from "@/lib/supabase/client";
 
@@ -18,7 +19,7 @@ export function LoginForm({ next }: { next: string }) {
 
     try {
       const supabase = supabaseBrowser();
-      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(next)}`;
+      const redirectTo = `${window.location.origin}${withBasePath("/auth/callback")}?next=${encodeURIComponent(next)}`;
       const { error: authError } = await supabase.auth.signInWithOtp({
         email: email.trim(),
         options: { emailRedirectTo: redirectTo },

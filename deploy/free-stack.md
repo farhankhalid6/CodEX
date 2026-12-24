@@ -87,12 +87,13 @@ below.
 
    **Build-time / public**
 
-   | Variable                        | Value                                      |
-   | ------------------------------- | ------------------------------------------ |
-   | `NEXT_PUBLIC_SUPABASE_URL`      | `https://<project-ref>.supabase.co`        |
-   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key                          |
-   | `NEXT_PUBLIC_SITE_URL`          | `https://codeshare-web-kappa.vercel.app`   |
-   | `NEXT_PUBLIC_REALTIME_URL`      | `wss://codeshare-realtime.onrender.com/ws` |
+   | Variable                        | Value                                             |
+   | ------------------------------- | ------------------------------------------------- |
+   | `NEXT_PUBLIC_SUPABASE_URL`      | `https://<project-ref>.supabase.co`               |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anon key                                 |
+   | `NEXT_PUBLIC_SITE_URL`          | `https://codeshare-web-kappa.vercel.app`          |
+   | `NEXT_PUBLIC_BASE_PATH`         | Optional sub-path, e.g. `/codex` (blank for root) |
+   | `NEXT_PUBLIC_REALTIME_URL`      | `wss://codeshare-realtime.onrender.com/ws`        |
 
    `NEXT_PUBLIC_*` values are inlined during `next build`. After changing one,
    redeploy the Vercel project.

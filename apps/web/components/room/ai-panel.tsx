@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AI_ACTION_HINTS, AI_ACTION_LABELS, AI_ACTIONS, type AiAction } from "@codex/shared";
+import { withBasePath } from "@/lib/base-path";
 import { IconCopy, IconSparkles, IconStop } from "@/components/icons";
 import { MarkdownLite } from "./markdown-lite";
 
@@ -52,7 +53,7 @@ export function AiPanel({ roomSlug, language, selection, token, onSelectAll }: P
       setCopied(false);
 
       try {
-        const response = await fetch("/api/ai", {
+        const response = await fetch(withBasePath("/api/ai"), {
           method: "POST",
           headers: {
             "content-type": "application/json",
